@@ -1,0 +1,56 @@
+# The screen reader's fourth line (speak_page): a synth track's EDIT, ENV and LFO pages in words, the sound read
+# remotely without turning a knob (tools/fm1_remote.py screen). The drums' pages and the others say no such line.
+# presets: new
+expect demode_0 1                 # (the stock 808 / 909: the DrumEngine has its own suites)
+wait 600
+listen
+turn ALGO 1
+wait 30
+expect trk 2
+tap EDIT
+wait 50
+turn SELECT -40 0
+wait 50
+where
+wait 150
+said VOICE. ELECTRO BASS. K1 TYPE MONO K2 LEVEL 0.0 dB K3 UNISON 1 K4 GLIDE OFF
+turn SELECT 1 0
+wait 80
+where
+wait 150
+said OSC. ELECTRO BASS. K1
+tap ENV
+wait 50
+turn SELECT -40 0
+wait 50
+where
+wait 150
+said AMP ENV. ELECTRO BASS. K1
+tap LFO
+wait 50
+turn SELECT 3 0
+wait 80
+expect lfopage 3
+where
+wait 150
+said MATRIX. ELECTRO BASS. MOD 1 OFF. MOD 2 OFF. MOD 3 OFF. MOD 4 OFF. MOD 5 OFF. MOD 6 OFF
+# a slot in use: its source, destination and amount (the simulator's own knobs; the sound is its, not a save)
+spin K2 3
+wait 30
+spin K3 4
+wait 30
+spin K4 20
+wait 30
+where
+wait 150
+said MATRIX. ELECTRO BASS *. MOD 1 MOD ENV RESO +20. MOD 2 OFF
+unsaid MOD 1 OFF
+# the drums: no such line
+turn ALGO -1
+wait 30
+expect trk 1
+tap HOME
+wait 50
+where
+wait 150
+unsaid K1

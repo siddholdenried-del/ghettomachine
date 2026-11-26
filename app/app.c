@@ -13412,9 +13412,73 @@ static void draw_live(void)               /* the band's meters; the page too whe
 }
 
 /* The processor's last lines (speak): 1 the blocks late, the voices, the budgets and the second core; 2 the synth's
- * parts; 3 OTHER's. Said one at a time SPEAK_GAP ms apart after the rest: the device's SysEx ring holds 384 bytes, and
- * six lines at once (about 620) lost the last ones on the FM-1 (the simulator has no such limit) */
+ * parts; 3 OTHER's; 4 a synth page's knobs (speak_page). Said one at a time SPEAK_GAP ms apart after the rest: the
+ * device's SysEx ring holds 384 bytes, and six lines at once (about 620) lost the last ones on the FM-1 (the
+ * simulator has no such limit) */
 #define SPEAK_GAP 25u
+/* (0.5) A synth track's EDIT, ENV or LFO page in words, the line after the processor's (tools/fm1_remote.py screen
+ * reads a sound without turning a knob): the page, the sound's name, K1..K4 as their cards show them; on MATRIX all
+ * six slots (an amount of 0 is OFF). Nothing on other pages */
+static void speak_page(char *t)
+{
+    const int tr = ui.trk;
+    int kind, pg, k;
+    char u[32];
+    card_t c;
+    t[0] = 0;
+    if (tr == TR_DRUM || rec_page() || ui.help)
+        return;
+    if (ui.page == PG_EDIT) {
+        kind = KD_INST;
+        pg = ui.epage < inst_epages(tr) ? ui.epage : 0;
+        text_cat(t, EPAGE_NAME[pg]);
+    } else if (ui.page == PG_ENV) {
+        kind = KD_ENV;
+        pg = ui.envpage % NENVPAGE;
+        text_cat(t, ENVPAGE_NAME[pg]);
+    } else if (ui.page == PG_LFO) {
+        kind = KD_LFO;
+        pg = lfo_page(tr);
+        text_cat(t, LFO_PAGE_NAME[pg]);
+    } else {
+        return;
+    }
+    text_cat(t, ". ");
+    sound_name(tr, u);
+    text_cat(t, u);
+    if (kind == KD_LFO && pg == LP_MATRIX) {
+        for (k = 0; k < SYN_SLOTS; k++) {
+            const int id = SP_XM + 3 * k;
+            text_cat(t, ". MOD ");
+            int_text(k + 1, u);
+            text_cat(t, u);
+            if (!snd_value(tr, id + 2)) {
+                text_cat(t, " OFF");
+                continue;
+            }
+            for (int j = 0; j < 3; j++) {
+                text_cat(t, " ");
+                syn_param_text(id + j, snd_value(tr, id + j), u);
+                text_cat(t, u);
+            }
+        }
+    } else {
+        text_cat(t, ".");
+        for (k = 0; k < 4; k++) {
+            if (!kinfo(kind, pg, k, &c))
+                continue;
+            text_cat(t, " K");
+            int_text(k + 1, u);
+            text_cat(t, u);
+            text_cat(t, " ");
+            text_cat(t, c.label);
+            text_cat(t, " ");
+            text_cat(t, c.text);
+        }
+    }
+    ann_say(t, 0, 0);
+}
+
 static uint8_t speak_more;                /* the line due next (0: none) */
 static uint32_t speak_more_t;
 static void speak_line(int which, char *t)
@@ -13485,6 +13549,8 @@ static void speak_line(int which, char *t)
         int_text((int32_t)(split_wait_us + 0.5f), u);
         text_cat(t, u);
         ann_say(t, 0, 0);
+    } else if (which == 4) {
+        speak_page(t);
     } else {
         /* OTHER's parts, us a block: the mean and the worst of the last 10 s */
         static const char *const ON[OT_NUM] = {"IN", "SEQ", "DRUM", "JOIN", "WAIT", "OUT", "LEFT"};
@@ -13518,7 +13584,7 @@ static void speak(void)                   /* a screen reader that has just start
         speak_more = 0;
     if (speak_more && plat_ms() - speak_more_t >= SPEAK_GAP) {
         speak_line(speak_more, t);
-        speak_more = (uint8_t)(speak_more < 3 ? speak_more + 1 : 0);
+        speak_more = (uint8_t)(speak_more < 4 ? speak_more + 1 : 0);
         speak_more_t = plat_ms();
     }
     if (ann_on() && ann_where()) {
