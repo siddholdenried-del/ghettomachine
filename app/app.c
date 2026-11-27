@@ -12070,15 +12070,16 @@ static void page_lfo(void)                /* the track's LFO: its shape, where i
         } else {
             int sh = v[SP_L2SHAPE];
             /* (0.5) LFO 1's scope: the wave scrolls through a dot fixed in the middle. LFO 2 is each note's own, so it
-             * follows the first voice sounding (its phase and value); other voices are dots where they are on the
-             * wave; with no note sounding the wave stands where it stopped */
-            static float l2_ph[NTRK];
-            uint8_t st2[8];
-            float ph2[8], val2[8];
-            const int nv = syn_voice_view(tr, 3, st2, ph2, val2, 8);
-            int k2;
-            if (nv)
+             * follows the first voice sounding (its phase and value); with no note sounding the wave stands where it
+             * stopped. One dot, as LFO 1 has */
+            static float l2_ph[NTRK], l2_v[NTRK];
+            uint8_t st2[1];
+            float ph2[1], val2[1];
+            int y2;
+            if (syn_voice_view(tr, 3, st2, ph2, val2, 1)) {
                 l2_ph[tr] = ph2[0];
+                l2_v[tr] = val2[0];
+            }
             grid_bg();
             cv_rect(10, 64, 220, 1, C_GRID);
             cv_rect(120, 6, 1, 101, PLAYHEAD);
@@ -12087,25 +12088,16 @@ static void page_lfo(void)                /* the track's LFO: its shape, where i
                 int kc = (int)(pos + 8.0f) - 8, y;
                 f = pos - (float)kc;
                 w = (sh == LS_SH || sh == LS_SMOOTH) ? lfo_wave(sh, f, RND[(kc + 12) % 6], RND[(kc + 13) % 6]) : lfo_wave(sh, f, 0.0f, 0.0f);
-                y = 64 - (int)(w * 50.0f);
+                y = 64 - (int)(w * 52.0f);
                 if (c) {
                     glow_col(10 + c, y, 64);
                     gline(10 + c - 1, py, 10 + c, y, 12, 116);
                 }
                 py = y;
             }
-            for (k2 = nv - 1; k2 >= 0; k2--) {   /* the voices: the first in the middle, ringed as LFO 1's dot */
-                float d = ph2[k2] - l2_ph[tr];
-                int x2, y2 = 64 - (int)(val2[k2] * 50.0f);
-                d -= (float)(int)(d > 0.5f ? 1 : d < -0.5f ? -1 : 0);
-                x2 = 120 + (int)(d * 110.0f);
-                if (k2 == 0) {
-                    rrect(115, y2 - 5, 11, 11, 5, C_NOW);
-                    rrect(117, y2 - 3, 7, 7, 3, C_INK);
-                } else {
-                    now_dot(x2, y2);
-                }
-            }
+            y2 = 64 - (int)(l2_v[tr] * 52.0f);
+            rrect(115, y2 - 5, 11, 11, 5, C_NOW);
+            rrect(117, y2 - 3, 7, 7, 3, C_INK);
             if (v[SP_L2FADE]) {           /* FADE IN: a ramp under the first cycle */
                 int fw = 10 + v[SP_L2FADE] * 100 / 127;
                 gline(10, 118, 10 + fw, 104, 104, 118);
