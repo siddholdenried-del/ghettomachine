@@ -638,13 +638,20 @@ void syn_perform(int t, int cut, float rev, float dly, int oct)
 }
 
 /* (0.5, the screen) Track t's sounding voices, up to max: what 0 the amp envelope, 1 the filter's, 2 MOD ENV (stage:
- * 1 attack, 2 decay / sustain, 3 release; a its level 0..1), 3 LFO 2 (a its phase 0..1, b its value -1..1) */
+ * 1 attack, 2 decay / sustain, 3 release; a its level 0..1), 3 LFO 2 (a its phase 0..1, b its value -1..1; the newest
+ * voice first, so the page follows one note until a newer one starts or it ends) */
 int syn_voice_view(int t, int what, uint8_t *stage, float *a, float *b, int max)
 {
-    int i, n = 0;
-    for (i = 0; i < NVOICE && n < max; i++) {
-        const vx_t *x = &vx[i];
-        if (x->trk != t || !x->astage)
+    int i, j, n = 0, best = -1;
+    if (what == 3)
+        for (i = 0; i < NVOICE; i++)
+            if (vx[i].trk == t && vx[i].astage && (best < 0 || (int32_t)(vv[i].age - vv[best].age) > 0))
+                best = i;
+    for (j = best < 0 ? 0 : -1; j < NVOICE && n < max; j++) {
+        const vx_t *x;
+        i = j < 0 ? best : j;
+        x = &vx[i];
+        if (x->trk != t || !x->astage || (j >= 0 && i == best))
             continue;
         stage[n] = what == 0 ? x->astage : what == 1 ? x->fstage : what == 2 ? x->mstage : 1;
         a[n] = what == 0 ? x->aenv : what == 1 ? x->fenv : what == 2 ? x->menv : x->l2ph;

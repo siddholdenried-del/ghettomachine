@@ -12070,13 +12070,14 @@ static void page_lfo(void)                /* the track's LFO: its shape, where i
         } else {
             int sh = v[SP_L2SHAPE];
             /* (0.5) LFO 1's scope: the wave scrolls through a dot fixed in the middle. LFO 2 is each note's own, so it
-             * follows the first voice sounding (its phase and value); with no note sounding the wave stands where it
-             * stopped. One dot, as LFO 1 has */
+             * follows the newest note sounding (its phase and value), the big dot; the other notes are small dots
+             * where they are on the wave; with no note sounding the wave and the dot stand where they stopped */
             static float l2_ph[NTRK], l2_v[NTRK];
-            uint8_t st2[1];
-            float ph2[1], val2[1];
-            int y2;
-            if (syn_voice_view(tr, 3, st2, ph2, val2, 1)) {
+            uint8_t st2[8];
+            float ph2[8], val2[8];
+            const int nv = syn_voice_view(tr, 3, st2, ph2, val2, 8);
+            int k2, y2;
+            if (nv) {
                 l2_ph[tr] = ph2[0];
                 l2_v[tr] = val2[0];
             }
@@ -12094,6 +12095,15 @@ static void page_lfo(void)                /* the track's LFO: its shape, where i
                     gline(10 + c - 1, py, 10 + c, y, 12, 116);
                 }
                 py = y;
+            }
+            for (k2 = 1; k2 < nv; k2++) {        /* the other notes: small, dim, outlined in black on the glow */
+                float dd = ph2[k2] - l2_ph[tr];
+                int x2;
+                dd -= (float)(int)(dd > 0.5f ? 1 : dd < -0.5f ? -1 : 0);
+                x2 = 120 + (int)(dd * 110.0f);
+                y2 = 64 - (int)(val2[k2] * 52.0f);
+                rrect(x2 - 3, y2 - 3, 7, 7, 3, C_INK);
+                rrect(x2 - 2, y2 - 2, 5, 5, 2, C_TXT2);
             }
             y2 = 64 - (int)(l2_v[tr] * 52.0f);
             rrect(115, y2 - 5, 11, 11, 5, C_NOW);
