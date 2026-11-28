@@ -2418,6 +2418,24 @@ static struct {
     uint8_t rmask;                        /* the tracks rolling */
 } perf = {0, 0, 1, 1, 30, 90, 127, 70, 0.0f, 0.0f, {0}, 0, 0, 0, 0, 0.0f, 0.0f, 0, 0.0f, 0.0f, 1.0f, 0, 0};
 
+/* (0.5) the QUICK MIXER's drum moves (its white keys on the drums): asked by the main loop (fx: DF_* bits; roll: ROLL's
+ * rate + 1, a ROLL_F index; stut: STUTTER's slice in steps), taken up by the interrupt on the 16th (roll_live,
+ * stut_live); the FX on the drums' own sound before the synth joins it (drum_fx) */
+enum { DF_CLOSE = 1, DF_OPEN = 2, DF_SPLASH = 4, DF_THROW = 8, DF_GATE16 = 16, DF_GATE8T = 32, DF_WOBBLE = 64,
+       DF_PAN = 128, DF_CRUSH = 256 };
+static struct {
+    volatile uint16_t fx;
+    volatile uint8_t roll, stut;
+    uint8_t roll_live, stut_live, st_n;
+    int16_t st_start, st_k;
+    float fmix, lp[2], bp[2], cut, sp, th, g, gl, gr, hl, hr, free16;
+    uint8_t hold;
+} qd = {0, 0, 0, 0, 0, 0, 0, 0, 0.0f, {0.0f, 0.0f}, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0};
+/* (0.5) ECHO FREEZE (the QUICK MIXER, white 11): the track into the delay for an eighth (frz_catch, samples), then the
+ * delay's input shut and its REGEN all the way: what it caught goes round until let go */
+static volatile uint8_t frz_on;
+static volatile int32_t frz_catch;
+
 static int click_mode(void) { return (int)(proj.click & 3u); }
 static int countin_bars(void) { return (int)(proj.click >> 2 & 3u); }
 static int click_level(void) { return proj.click >> 4 ? (int)(proj.click >> 4) : 10; }
@@ -2519,27 +2537,42 @@ static void click_stretch(float r);       /* (the click's beat stretched by r: a
 static void seq_drum(void)                /* audio interrupt: the drum part's next step, and its hits */
 {
     dpart_t *p = dcur();
-    int next = sq.t[TR_DRUM].step + 1, pad, muted = (int)(proj.tmute & 1u);
+    int next = sq.t[TR_DRUM].step + 1, pad, ps, muted = (int)(proj.tmute & 1u);
     if (next >= p->len)
         next = 0;
     sq.t[TR_DRUM].step = next;
     sq.t[TR_DRUM].dur = step_samples(TR_DRUM, next);
+    ps = next;
+    if (qd.stut_live) {                   /* (0.5) the QUICK MIXER's STUTTER: a slice of the drums' steps round and round,
+                                           * the part going on underneath (let go: it's where it would have been) */
+        const int n = qd.stut_live < p->len ? qd.stut_live : p->len;
+        if (qd.st_n != qd.stut_live) {
+            qd.st_n = qd.stut_live;
+            qd.st_start = (int16_t)(next / (n > 0 ? n : 1) * n);
+            qd.st_k = (int16_t)(next - qd.st_start);
+        } else {
+            qd.st_k = (int16_t)((qd.st_k + 1) % (n > 0 ? n : 1));
+        }
+        ps = (qd.st_start + qd.st_k) % (p->len ? p->len : 1);
+    } else {
+        qd.st_n = 0;
+    }
     for (pad = 0; pad < NPADS && !(perf.rmask & 1u); pad++) {   /* (ROLL: silent underneath) */
-        if (!bit_get(p->hit[pad], next) || (!V3ON && (p->mute >> pad & 1u)))   /* (DrumEngine: audio, drum_hits_off) */
+        if (!bit_get(p->hit[pad], ps) || (!V3ON && (p->mute >> pad & 1u)))   /* (DrumEngine: audio, drum_hits_off) */
             continue;
-        if (sq.skip_once[pad] == next) {
+        if (sq.skip_once[pad] == ps) {
             sq.skip_once[pad] = -1;
             continue;
         }
-        if (muted || chance_skips(p, next, pad))
+        if (muted || chance_skips(p, ps, pad))
             continue;
-        locks_apply(p, next, pad);
+        locks_apply(p, ps, pad);
         {
-            int j = lock_find(p, next, pad, LK_VEL), a = j >= 0 ? LK(p)[j].val & 127 : bit_get(p->acc, next) ? 255 : 0;
+            int j = lock_find(p, ps, pad, LK_VEL), a = j >= 0 ? LK(p)[j].val & 127 : bit_get(p->acc, ps) ? 255 : 0;
             float v = sub_vel(a);         /* (its own velocity, else its accent's) */
-            int late = lock_find(p, next, pad, LK_NUDGE);
+            int late = lock_find(p, ps, pad, LK_NUDGE);
             if (late >= 0) {              /* late: the pad's slot plays it, its substeps after */
-                j = lock_find(p, next, pad, LK_SUB);
+                j = lock_find(p, ps, pad, LK_SUB);
                 sub_late(pad, j >= 0 ? LK(p)[j].val : 1, sq.t[TR_DRUM].dur, a, LK(p)[late].val, 0);
                 continue;
             }
@@ -2547,7 +2580,7 @@ static void seq_drum(void)                /* audio interrupt: the drum part's ne
             mo_pad(pad, v);
             if (pad == 0)                 /* the bass drum: the master's PUMP ducks to it */
                 pump_key(drum_model(0), v);
-            j = lock_find(p, next, pad, LK_SUB);
+            j = lock_find(p, ps, pad, LK_SUB);
             if (j >= 0)
                 sub_arm(pad, LK(p)[j].val, sq.t[TR_DRUM].dur, a);
         }
@@ -4065,6 +4098,81 @@ static void fast_input(void)              /* the audio interrupt, a block's star
     fast_pf_was = (uint8_t)held;
 }
 
+/* (0.5) the QUICK MIXER's drum FX on the drums' own sound, a chunk at a time, before the synth joins it: FILTER CLOSE /
+ * OPEN / WOBBLE (a state-variable filter, faded in and out), the sends raised (SPLASH, THROW), GATE, AUTOPAN, CRUSH;
+ * on the beat by the bar's place (stopped: a clock of its own at the tempo) */
+static float turn_sin(float x)            /* sin(2 pi x), x any: two parabolas */
+{
+    float u = 2.0f * (x - (float)(int32_t)(x < 0.0f ? x - 1.0f : x));
+    return u < 1.0f ? 4.0f * u * (1.0f - u) : -4.0f * (u - 1.0f) * (2.0f - u);
+}
+static float drum_ramp(float v, float to, float step) { return v < to ? (v + step < to ? v + step : to) : (v - step > to ? v - step : to); }
+static void drum_fx(uint32_t at, uint32_t n)
+{
+    const unsigned m = qd.fx;
+    const float bar = bar_samples(), inc = 16.0f / bar;
+    float pos = SEQ_RUN ? 16.0f * (bar - sq.bar_left) / bar : qd.free16;
+    uint32_t i;
+    if (!m && qd.fmix == 0.0f && qd.sp == 0.0f && qd.th == 0.0f && qd.g == 1.0f && qd.gl == 1.0f && qd.gr == 1.0f) {
+        qd.free16 = pos + inc * (float)n;
+        return;
+    }
+    for (i = at; i < at + n; i++, pos += inc) {
+        float l = buf_l[i], r = buf_r[i], g = 1.0f, pan = 0.0f, fc, x, d;
+        int c;
+        /* the filter: CLOSE a low-pass to 450 Hz, OPEN a high-pass from 900 Hz, WOBBLE a low-pass swung every eighth */
+        if (m & (DF_CLOSE | DF_OPEN | DF_WOBBLE)) {
+            fc = (m & DF_WOBBLE) ? 250.0f + 5200.0f * (0.5f + 0.5f * turn_sin(pos * 0.5f + 0.25f))
+                                 : (m & DF_CLOSE) ? 450.0f : 900.0f;
+            qd.cut += 0.002f * (fc - qd.cut);
+        }
+        qd.fmix = drum_ramp(qd.fmix, (m & (DF_CLOSE | DF_OPEN | DF_WOBBLE)) ? 1.0f : 0.0f, 1.0f / 900.0f);
+        if (qd.fmix > 0.0f) {
+            const float f = 6.2831853f * (qd.cut > 20.0f ? qd.cut : 20.0f) * (1.0f / 44100.0f), q = 0.9f;   /* (2 sin(pi f / fs), near) */
+            const int hp = (m & DF_OPEN) && !(m & (DF_CLOSE | DF_WOBBLE));
+            for (c = 0; c < 2; c++) {     /* (Chamberlin: low, band; high from them) */
+                x = c ? r : l;
+                qd.lp[c] += f * qd.bp[c];
+                d = x - qd.lp[c] - q * qd.bp[c];
+                qd.bp[c] += f * d;
+                x += qd.fmix * ((hp ? d : qd.lp[c]) - x);
+                if (c)
+                    r = x;
+                else
+                    l = x;
+            }
+        }
+        if (m & DF_GATE16)                /* GATE: on for the first half of each sixteenth (eighth-note triplet) */
+            g = pos - (float)(int32_t)pos < 0.5f ? 1.0f : 0.0f;
+        else if (m & DF_GATE8T)
+            g = pos * 0.75f - (float)(int32_t)(pos * 0.75f) < 0.5f ? 1.0f : 0.0f;
+        if (m & DF_PAN)                   /* AUTOPAN: once every half bar */
+            pan = 0.9f * turn_sin(pos * (1.0f / 8.0f));
+        qd.g = drum_ramp(qd.g, g, 1.0f / 64.0f);
+        qd.gl = drum_ramp(qd.gl, pan > 0.0f ? 1.0f - pan : 1.0f, 1.0f / 64.0f);
+        qd.gr = drum_ramp(qd.gr, pan < 0.0f ? 1.0f + pan : 1.0f, 1.0f / 64.0f);
+        if (m & DF_CRUSH) {               /* CRUSH: a quarter of the rate, 48 steps */
+            if (!(qd.hold++ & 3u)) {
+                qd.hl = (float)(int32_t)(l * 48.0f) * (1.0f / 48.0f);
+                qd.hr = (float)(int32_t)(r * 48.0f) * (1.0f / 48.0f);
+            }
+            l = qd.hl;
+            r = qd.hr;
+        }
+        buf_l[i] = l * qd.g * qd.gl;
+        buf_r[i] = r * qd.g * qd.gr;
+        bus_rev[i] *= qd.g;
+        bus_dly[i] *= qd.g;
+        qd.sp = drum_ramp(qd.sp, (m & DF_SPLASH) ? 1.0f : 0.0f, 1.0f / 700.0f);
+        qd.th = drum_ramp(qd.th, (m & DF_THROW) ? 1.0f : 0.0f, 1.0f / 700.0f);
+        if (qd.sp > 0.0f)                 /* SPLASH, THROW: the drums into the reverb, the delay */
+            bus_rev[i] += 0.45f * qd.sp * (buf_l[i] + buf_r[i]);
+        if (qd.th > 0.0f)
+            bus_dly[i] += 0.45f * qd.th * (buf_l[i] + buf_r[i]);
+    }
+    qd.free16 = pos - 64.0f * (float)(int32_t)(pos * (1.0f / 64.0f));
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t done = 0, i;
@@ -4128,6 +4236,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         const uint8_t want = perf.want;
         uint8_t w = perf.on, rmask, fresh;
         float at = 0.0f;
+        const int due = q16_due(n, &at);
         int t;
         if ((want & ~want_was) >> PF_ROLL & 1u)   /* ROLL asked: the steps as heard now (OUTPUT DELAY back) */
             for (t = 0; t < NTRK; t++)
@@ -4139,7 +4248,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         }
 #endif
         want_was = want;
-        if (want != perf.on && q16_due(n, &at)) {
+        if (want != perf.on && due) {
             for (t = 0; t <= NPF; t++)
                 if ((want ^ perf.on) >> t & 1u) {
                     if (want >> t & 1u)
@@ -4149,7 +4258,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 }
             w = want;
         }
-        rmask = (w >> PF_ROLL & 1u) ? (uint8_t)((1u << NTRK) - 1u) : 0u;
+        if (due) {                        /* the QUICK MIXER's drum ROLL and STUTTER: on the 16th too */
+            qd.roll_live = qd.roll;
+            qd.stut_live = qd.stut;
+        }
+        rmask = (w >> PF_ROLL & 1u) ? (uint8_t)((1u << NTRK) - 1u) : qd.roll_live ? 1u : 0u;
         fresh = (uint8_t)(rmask & ~perf.rmask);
         if (fresh) {                      /* tracks starting to roll: their steps as heard now */
             if (!perf.rmask) {
@@ -4159,14 +4272,15 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             }
             for (t = 0; t < NTRK; t++)
                 if (fresh >> t & 1u)
-                    perf.roll_step[t] = heard[t];
+                    perf.roll_step[t] = (int8_t)((w >> PF_ROLL & 1u) ? heard[t] : step_heard(t));
         }
-        if (rmask)                        /* its rate: the perform key's (its K1) */
-            perf.roll_len = bar_samples() * (1.0f / 16.0f) * ROLL_F[perf.roll_rate % 5];
+        if (rmask)                        /* its rate: the perform key's (its K1), else the QUICK MIXER drum key's */
+            perf.roll_len = bar_samples() * (1.0f / 16.0f) *
+                            ROLL_F[((w >> PF_ROLL & 1u) ? perf.roll_rate : qd.roll_live - 1u) % 5];
         perf.rmask = rmask;
         perf.on = w;
         fill_pos_follow();                /* FILL: the drum clip's own place kept underneath, taken up again after */
-        if ((tm_want >= 0 || dm_flip) && q16_due(n, &at))
+        if ((tm_want >= 0 || dm_flip) && due)
             mutes_settle();               /* mutes asked while playing: on the 16th too */
     }
     {   /* (0.5) the bar's place for the QUICK MIXER's synth FX: on the beat (syn_fx) */
@@ -4310,6 +4424,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 else
                     d2.ran2 = 1;
             }
+            drum_fx(done, chunk);
             sq0 = plat_ticks24();
             for (i = done; i < done + chunk; i++) {
                 buf_l[i] += hold_l[i];
@@ -4320,6 +4435,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             ot_t[OT_JOIN] += plat_ticks24() - sq0;
         } else {
             drum_chunk(done, chunk);
+            drum_fx(done, chunk);
             {
                 CS_MARK(cs_s0);
                 synth_add(buf_l + done, buf_r + done, bus_rev + done, bus_dly + done, chunk, done, 0);
@@ -4353,6 +4469,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             if (perf.on >> PF_WASH & 1u)
                 bus_rev[i] += d;
         }
+    if (frz_on) {                         /* ECHO FREEZE: an eighth caught, then the delay's input shut, round and round */
+        if (frz_catch > 0) {
+            frz_catch -= (int32_t)n;
+            if (frz_catch <= 0)
+                fx_set(FXP_DL_FDBK, 127);
+        } else {
+            for (i = 0; i < n; i++)
+                bus_dly[i] = 0.0f;
+        }
+    }
     {   /* this block's tail, noted for the next block (post_job) */
         post_t *j = &post[cur_set];
         const int mode = click_mode();
@@ -6911,30 +7037,36 @@ static void mix_knob(int k, int32_t e)    /* the mixer: K1..K4 are the drums, T2
 }
 
 /* ---- the QUICK MIXER (HOME, then HOME again): the track picked (a track key: one press), its K1 LEVEL, K2 REVERB,
- * K3 DELAY, K4 PAN (the mixer's own values: mix_turn); the perform keys (black 5-11) as on PATTERNS. Its white keys,
- * on T2-T4 (0.5: the drums' lane mutes are ENV + a pad key's), are moves held on that track: 1-4 its filter and sends
- * (syn_perform), 5-12 its FX (syn_fx: GATE 1/16 and 1/8T, WOBBLE, AUTOPAN, PITCH DIVE, RISER, CRUSH, on the beat; ECHO
- * FREEZE its delay send full and the delay held, 0.5: in place of ROLL and STUTTER at their rates), 13-16 its octave
- * (syn_perform). Never saved, no notes of their own, no automation; in a group (the filter, GATE, PITCH, OCT) the last
- * held wins and letting it go falls back to the one held before; let go on leaving the page, another track or a stop
- * (qm_clear), so nothing sticks or moves to another track */
+ * K3 DELAY, K4 PAN (the mixer's own values: mix_turn); the perform keys (black 5-11) as on PATTERNS. Its white keys
+ * are moves held on that track (0.5). On T2-T4: 1-4 its filter and sends (syn_perform), 5-12 its FX (syn_fx: GATE 1/16
+ * and 1/8T, WOBBLE, AUTOPAN, PITCH DIVE, RISER, CRUSH, on the beat), 13-16 its octave (syn_perform). On the drums (their
+ * lanes' mutes are ENV + a pad key's): the same filter, sends, GATE, WOBBLE, AUTOPAN and CRUSH on their own sound
+ * (drum_fx), ROLL at 1/16, 1/8, 1/32, 1/8T and STUTTER 1/16, 1/8 (a slice of their steps round), on the 16th. White 11
+ * on either: ECHO FREEZE (an eighth into the delay, then the delay held round). Never saved, no notes of their own, no
+ * automation; in a group (the filter, GATE, PITCH, ROLL, STUTTER, OCT) the last held wins and letting it go falls back
+ * to the one held before; let go on leaving the page, another track or a stop (qm_clear), so nothing sticks */
 enum { QM_CLOSE, QM_OPEN, QM_SPLASH, QM_THROW, QM_GATE16, QM_GATE8T, QM_WOBBLE, QM_PAN, QM_DIVE, QM_RISE, QM_FREEZE,
        QM_CRUSH, QM_OCT, QM_MOVES = QM_OCT + 4 };
-static const char *const QM_NAME[QM_MOVES] = {"FILTER CLOSE", "FILTER OPEN", "VERB SPLASH", "DELAY THROW",
-    "GATE 1/16", "GATE 1/8T", "WOBBLE", "AUTOPAN", "PITCH DIVE", "RISER", "ECHO FREEZE", "CRUSH",
-    "OCT -2", "OCT -1", "OCT +1", "OCT +2"};
-static const char *const QM_SHORT[QM_MOVES] = {"CLOSE", "OPEN", "SPLASH", "THROW", "GATE16", "GATE8T", "WOBBLE",
-    "PAN", "DIVE", "RISER", "FREEZE", "CRUSH", "OCT -2", "OCT -1", "OCT +1", "OCT +2"};
+enum { QD_R16 = QM_DIVE, QD_R8 = QM_RISE, QD_ST16 = QM_OCT, QD_ST8, QD_R32, QD_R8T };   /* the drums' own on those keys */
+static const char *const QM_NAME[2][QM_MOVES] = {
+    {"FILTER CLOSE", "FILTER OPEN", "VERB SPLASH", "DELAY THROW", "GATE 1/16", "GATE 1/8T", "WOBBLE", "AUTOPAN",
+     "ROLL 1/16", "ROLL 1/8", "ECHO FREEZE", "CRUSH", "STUTTER 1/16", "STUTTER 1/8", "ROLL 1/32", "ROLL 1/8T"},
+    {"FILTER CLOSE", "FILTER OPEN", "VERB SPLASH", "DELAY THROW", "GATE 1/16", "GATE 1/8T", "WOBBLE", "AUTOPAN",
+     "PITCH DIVE", "RISER", "ECHO FREEZE", "CRUSH", "OCT -2", "OCT -1", "OCT +1", "OCT +2"}};
+static const char *const QM_SHORT[2][QM_MOVES] = {
+    {"CLOSE", "OPEN", "SPLASH", "THROW", "GATE16", "GATE8T", "WOBBLE", "PAN", "R 1/16", "R 1/8", "FREEZE", "CRUSH",
+     "ST 1/16", "ST 1/8", "R 1/32", "R 1/8T"},
+    {"CLOSE", "OPEN", "SPLASH", "THROW", "GATE16", "GATE8T", "WOBBLE", "PAN", "DIVE", "RISER", "FREEZE", "CRUSH",
+     "OCT -2", "OCT -1", "OCT +1", "OCT +2"}};
 static const int8_t QM_OCT_N[4] = {-2, -1, 1, 2};
 static const uint8_t QM_PAGE[4] = {0, 2, 3, 1};   /* K1..K4: the mixer's LEVEL, REVERB, DELAY, PAN */
 static const char *const QM_KNOB[4] = {"LEVEL", "REVERB", "DELAY", "PAN"};
 #define QM_CUT 48                         /* FILTER CLOSE / OPEN: cutoff steps down / up */
-#define QM_FREEZE_FB 118                  /* ECHO FREEZE: the delay's REGEN while held (the echoes go round, hardly fading) */
 static struct {
     uint16_t held;                        /* the moves' keys down (a bit each) */
     uint16_t clock, order[QM_MOVES];      /* when each was pressed: in a group the latest held wins */
     int8_t trk;                           /* the track they're on (-1: none) */
-    uint8_t frozen;                       /* ECHO FREEZE has the delay's REGEN */
+    uint8_t frozen;                       /* ECHO FREEZE held */
 } qm = {0, 0, {0}, -1, 0};
 
 static int qm_pick(int lo, int n)         /* a group's move in force: the latest pressed of those held; -1 none */
@@ -6946,44 +7078,83 @@ static int qm_pick(int lo, int n)         /* a group's move in force: the latest
     return best;
 }
 
-static void qm_apply(void)                /* the held moves -> the synth (ramped there) and the delay */
+static int qm_pick2(int a, int b, int c, int d)   /* the same, of four keys not side by side (-1: none) */
 {
-    int f, gt, pt, o, frz = (qm.held >> QM_FREEZE & 1u) && qm.trk >= 1;
-    unsigned fx = 0;
+    const int K[4] = {a, b, c, d};
+    int k, best = -1;
+    for (k = 0; k < 4; k++)
+        if (K[k] >= 0 && (qm.held >> K[k] & 1u) && (best < 0 || (uint16_t)(qm.order[K[k]] - qm.order[best]) < 0x8000u))
+            best = K[k];
+    return best;
+}
+
+static void qm_apply(void)                /* the held moves -> the synth (ramped there), the drums and the delay */
+{
+    int f, gt, frz = (qm.held >> QM_FREEZE & 1u) && qm.trk >= 0;
     uint32_t fl;
-    if (frz != qm.frozen) {               /* ECHO FREEZE: the delay held, then as it was (or as THROW has it) */
+    if (frz != qm.frozen) {               /* ECHO FREEZE: an eighth caught, then held (app_render); let go: as it was */
         fl = plat_lock();
-        fx_set(FXP_DL_FDBK, frz ? QM_FREEZE_FB : (perf.want >> PF_THROW & 1u) ? perf.throw_fb : proj.fx[FXP_DL_FDBK]);
+        if (frz) {
+            frz_catch = (int32_t)(bar_samples() * 0.125f);
+            frz_on = 1;
+        } else {
+            frz_on = 0;
+            fx_set(FXP_DL_FDBK, (perf.want >> PF_THROW & 1u) ? perf.throw_fb : proj.fx[FXP_DL_FDBK]);
+        }
         plat_unlock(fl);
         qm.frozen = (uint8_t)frz;
     }
-    if (qm.trk < 1)
+    if (qm.trk < 0)
         return;
     f = qm_pick(QM_CLOSE, 2);
     gt = qm_pick(QM_GATE16, 2);
-    pt = qm_pick(QM_DIVE, 2);
-    o = qm_pick(QM_OCT, 4);
-    if (gt >= 0)
-        fx |= gt == QM_GATE16 ? SFX_GATE16 : SFX_GATE8T;
-    if (pt >= 0)
-        fx |= pt == QM_DIVE ? SFX_DIVE : SFX_RISE;
-    if (qm.held >> QM_WOBBLE & 1u)
-        fx |= SFX_WOBBLE;
-    if (qm.held >> QM_PAN & 1u)
-        fx |= SFX_PAN;
-    if (qm.held >> QM_CRUSH & 1u)
-        fx |= SFX_CRUSH;
-    fl = plat_lock();
-    syn_perform(qm.trk, f < 0 ? 0 : f == QM_CLOSE ? -QM_CUT : QM_CUT, (qm.held >> QM_SPLASH & 1u) ? 1.0f : 0.0f,
-                (qm.held >> QM_THROW & 1u) || frz ? 1.0f : 0.0f, o < 0 ? 0 : QM_OCT_N[o - QM_OCT]);
-    syn_fx(qm.trk, fx);
-    plat_unlock(fl);
+    if (qm.trk == TR_DRUM) {
+        unsigned fx = 0;
+        const int r = qm_pick2(QD_R16, QD_R8, QD_R32, QD_R8T), st = qm_pick(QD_ST16, 2);
+        if (f >= 0)
+            fx |= f == QM_CLOSE ? DF_CLOSE : DF_OPEN;
+        if (gt >= 0)
+            fx |= gt == QM_GATE16 ? DF_GATE16 : DF_GATE8T;
+        if (qm.held >> QM_SPLASH & 1u)
+            fx |= DF_SPLASH;
+        if ((qm.held >> QM_THROW & 1u) || frz)
+            fx |= DF_THROW;
+        if (qm.held >> QM_WOBBLE & 1u)
+            fx |= DF_WOBBLE;
+        if (qm.held >> QM_PAN & 1u)
+            fx |= DF_PAN;
+        if (qm.held >> QM_CRUSH & 1u)
+            fx |= DF_CRUSH;
+        fl = plat_lock();
+        qd.fx = (uint16_t)fx;             /* (ROLL_F: 1/8 0, 1/16 1, 1/32 2, 1/4T 3, 1/8T 4; + 1) */
+        qd.roll = (uint8_t)(r < 0 ? 0 : r == QD_R16 ? 2 : r == QD_R8 ? 1 : r == QD_R32 ? 3 : 5);
+        qd.stut = (uint8_t)(st < 0 ? 0 : st == QD_ST16 ? 1 : 2);
+        plat_unlock(fl);
+    } else {
+        int pt = qm_pick(QM_DIVE, 2), o = qm_pick(QM_OCT, 4);
+        unsigned fx = 0;
+        if (gt >= 0)
+            fx |= gt == QM_GATE16 ? SFX_GATE16 : SFX_GATE8T;
+        if (pt >= 0)
+            fx |= pt == QM_DIVE ? SFX_DIVE : SFX_RISE;
+        if (qm.held >> QM_WOBBLE & 1u)
+            fx |= SFX_WOBBLE;
+        if (qm.held >> QM_PAN & 1u)
+            fx |= SFX_PAN;
+        if (qm.held >> QM_CRUSH & 1u)
+            fx |= SFX_CRUSH;
+        fl = plat_lock();
+        syn_perform(qm.trk, f < 0 ? 0 : f == QM_CLOSE ? -QM_CUT : QM_CUT, (qm.held >> QM_SPLASH & 1u) ? 1.0f : 0.0f,
+                    (qm.held >> QM_THROW & 1u) || frz ? 1.0f : 0.0f, o < 0 ? 0 : QM_OCT_N[o - QM_OCT]);
+        syn_fx(qm.trk, fx);
+        plat_unlock(fl);
+    }
     ui.redraw = 1;
 }
 
 static void qm_clear(void)                /* every held move let go (they ramp back to the track's own) */
 {
-    if (qm.held && qm.trk >= 1) {
+    if (qm.held && qm.trk >= 0) {
         qm.held = 0;
         qm_apply();
     }
@@ -6991,17 +7162,15 @@ static void qm_clear(void)                /* every held move let go (they ramp b
     qm.trk = -1;
 }
 
-static void qm_move(int m, int down)      /* a white key on the QUICK MIXER, T2-T4: its move held or let go */
+static void qm_move(int m, int down)      /* a white key on the QUICK MIXER: its move held or let go */
 {
     if (down) {
-        if (ui.trk == TR_DRUM)
-            return;
         if (qm.trk != ui.trk)
             qm_clear();
         qm.trk = (int8_t)ui.trk;
         qm.held |= (uint16_t)(1u << m);
         qm.order[m] = ++qm.clock;
-        app_say(QM_NAME[m], "");
+        app_say(QM_NAME[ui.trk != TR_DRUM][m], "");
     } else {
         if (!(qm.held >> m & 1u))         /* (let go already: the page left, another track, a stop) */
             return;
@@ -9421,8 +9590,8 @@ static void input(void)
         if (ui.btn >> B_SAVE & 1u) {      /* SAVE held: the pattern copied to this slot */
             ui.save_used = 1;
             pattern_copy_to((int)k);
-        } else if (ui.page == PG_QMIX) {   /* T2-T4: the moves (the drums: none; ENV + a pad key mutes a lane) */
-            if (inst && k < QM_MOVES)
+        } else if (ui.page == PG_QMIX) {   /* the moves, on any track (0.5: a drum lane's mute is ENV + its pad key) */
+            if (k < QM_MOVES)
                 qm_move((int)k, 1);
         } else if (ui.page == PG_HOME) {
             int tk = home_trkkey();
@@ -9660,7 +9829,7 @@ static void lights(void)
                 bk |= 1u << BK[NTRK + k];
             else
                 dimk |= 1u << BK[NTRK + k];
-        if (tr != TR_DRUM) {
+        {
             for (k = 0; k < QM_MOVES; k++)
                 if (qm.trk == tr && (qm.held >> k & 1u))
                     wk |= 1u << WK[k];
@@ -12518,17 +12687,13 @@ static void page_qmix(void)               /* the QUICK MIXER: the tracks (the pi
         else
             hheat(x + 2, 22, 52, 2, h);
     }
-    if (tr == TR_DRUM) {                  /* (0.5: the lanes' mutes are ENV + a pad key's) */
-        text_c(120, 54, &FONT_S, "THE DRUMS: K1-K4 THEIR MIX", TH_TXT);
-        text_c(120, 76, &FONT_XS, "A LANE'S MUTE: HOLD ENV, PRESS ITS PAD KEY", C_TXT2);
-        foot("BLACK: PERFORM KEYS", "", 0);
-    } else {                              /* the moves: a white key each, four a row; held: yellow (now), HELD below */
+    {   /* the moves: a white key each, four a row; held: yellow (now), HELD below (0.5: the drums' too) */
         char h[40], u[4];
         h[0] = 0;
         for (k = 0; k < QM_MOVES; k++) {
             int x = 3 + (k % 4) * 59, y = 30 + (k / 4) * 21, on = qm.trk == tr && (qm.held >> k & 1u);
             rrect(x, y, 56, 19, 4, on ? C_NOW : C_PANEL);
-            text_c(x + 28, y + 2, &FONT_S, QM_SHORT[k], on ? C_INK : TH_TXT);
+            text_c(x + 28, y + 2, &FONT_S, QM_SHORT[tr != TR_DRUM][k], on ? C_INK : TH_TXT);
             if (on && text_w(&FONT_XS, h) < 150) {
                 text_cat(h, "W");
                 int_text(k + 1, u);
@@ -13553,12 +13718,13 @@ static void speak(void)                   /* a screen reader that has just start
                         text_cat(t, " ");
                         text_cat(t, trial_pad_name(drum_model(k), k));
                     }
-            } else if (qm.held && qm.trk == ui.trk) {
+            }
+            if (qm.held && qm.trk == ui.trk) {
                 text_cat(t, ". HELD");
                 for (k = 0; k < QM_MOVES; k++)
                     if (qm.held >> k & 1u) {
                         text_cat(t, " ");
-                        text_cat(t, QM_NAME[k]);
+                        text_cat(t, QM_NAME[ui.trk != TR_DRUM][k]);
                     }
             }
         } else if (ui.page == PG_HOME) {  /* PATTERNS: the one playing and the one to come */
@@ -14001,6 +14167,14 @@ int app_expect(const char *what, int *got)
         *got = syn_perform_now(atoi(what + 3) - 1, 4);
     else if (!strncmp(what, "pmove", 5))
         *got = syn_perform_now(atoi(what + 5) - 1, 5);
+    else if (!strcmp(what, "dfx"))        /* the QUICK MIXER's drum FX held (DF_* bits); droll: ROLL's rate + 1; dstut: STUTTER */
+        *got = qd.fx;
+    else if (!strcmp(what, "droll"))
+        *got = qd.roll_live;
+    else if (!strcmp(what, "dstut"))
+        *got = qd.st_n;
+    else if (!strcmp(what, "frz"))        /* ECHO FREEZE: 0 off, 1 catching, 2 holding */
+        *got = frz_on ? (frz_catch > 0 ? 1 : 2) : 0;
     else if (!strcmp(what, "dlfb"))       /* the delay's REGEN as the engine has it now */
         *got = fx_get(FXP_DL_FDBK);
     else if (!strncmp(what, "tstep", 5)) { /* tstepN: track N's own step now (1-based; 0: not started) */

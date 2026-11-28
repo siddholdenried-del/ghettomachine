@@ -1,7 +1,7 @@
 # HOME's PATTERNS and QUICK MIXER (0.5): HOME opens PATTERNS, again the QUICK MIXER, then SETUP (SONG went in 0.5).
 # PATTERNS shows the pattern playing and the one to come apart; the change at the bar as it was. QUICK MIXER: a track
 # key picks a track (one press: no mute, no stop); K1 LEVEL, K2 REVERB, K3 DELAY, K4 PAN are the mixer's own values;
-# the black keys 5-11 the perform keys; on the drums the white keys nothing (0.5); on T2-T4 white keys 1-4 are held
+# the black keys 5-11 the perform keys; on the drums the white keys their own FX (0.5); on T2-T4 white keys 1-4 are held
 # moves (FILTER CLOSE, FILTER OPEN, VERB SPLASH, DELAY THROW) on the track's own filter and sends, 5-12 its FX, 13-16
 # its octave, never saved, let go on leaving the page, another track or a stop.
 # Keys: black (track keys) 1 3 5 8 = DRUMS T2 T3 T4, 10 13 ... the perform keys; white 0 2 4 6 7 9 11 12 14 ... = 1..
@@ -80,13 +80,55 @@ expect playing 1
 where
 wait 100
 said NO LANES MUTED
-# ---- the drums: the white keys do nothing (0.5: a lane's mute is ENV + its pad key; they went from here)
-key 14 down
-wait 20
-key 14 up
-wait 60
+# ---- the drums' white keys (0.5; a lane's mute is ENV + its pad key): their own FX, no mute. dfx: the drum FX held (1
+# CLOSE, 2 OPEN, 4 SPLASH, 8 THROW, 16 GATE 1/16, 32 GATE 1/8T, 64 WOBBLE, 128 AUTOPAN, 256 CRUSH); droll: ROLL's rate +
+# 1 (2 1/16, 1 1/8, 3 1/32, 5 1/8T), dstut: STUTTER's slice in steps, both taken up on the 16th
+key 7 down
+wait 30
+expect qmheld 16
+expect dfx 16
+expect wlit 16
 expect mute 0
-expect wlit 0
+key 9 down
+wait 30
+expect dfx 32
+key 9 up
+key 7 up
+wait 30
+expect dfx 0
+key 0 down
+key 12 down
+key 19 down
+wait 30
+expect dfx 385
+key 0 up
+key 12 up
+key 19 up
+wait 30
+expect dfx 0
+# ROLL 1/16 (white 9), then 1/32 (white 15) too: the last held wins; on the 16th, the drums alone
+key 14 down
+wait 150
+expect droll 2
+expect rmask 1
+expect rollgrid 0
+key 24 down
+wait 150
+expect droll 3
+key 24 up
+wait 150
+expect droll 2
+key 14 up
+wait 150
+expect droll 0
+expect rmask 0
+# STUTTER 1/8 (white 14): a slice of two steps round and round
+key 23 down
+wait 400
+expect dstut 2
+key 23 up
+wait 150
+expect dstut 0
 expect qmheld 0
 expect playing 1
 # ---- T3's moves: no notes, no saved setting changed
@@ -188,15 +230,20 @@ wait 40
 expect pmove3 0
 midi 82 3C 00
 wait 300
-# ECHO FREEZE (white 11): T3's delay send full and the delay held (REGEN 118); let go: as it was
+# ECHO FREEZE (white 11): T3 into the delay for an eighth (frz 1: its send full), then the delay's input shut and its
+# REGEN all the way (frz 2): what it caught goes round; let go: as it was
 key 18 down
 wait 40
+expect frz 1
 expect pdb3 1000
-expect dlfb 118
+wait 300
+expect frz 2
+expect dlfb 127
 key 18 up
 wait 40
+expect frz 0
 expect pdb3 0
-expect dlfb <118
+expect dlfb <127
 # OCT (white 13-16): T3's voices an octave or two up or down while held, a note sounding with them; the last wins
 midi 92 3C 64
 wait 100
