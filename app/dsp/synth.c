@@ -31,6 +31,7 @@ static track_t trk[NPART];
 #include "fe_tables.h"
 #include "felucca/dsp.c"
 #include "felucca/eng_analog.c"
+#include "wavetable_trial.h"
 
 /* -------------------------------------------------------------------- parameters --- */
 static const char *const N_WAVE[] = {"SAW", "SQUARE", "TRI", "SINE", "PWM", "SYNC", "SUB"};
@@ -632,10 +633,34 @@ void syn_set(int t, int id, int v)
     push(t);
 }
 
-GM_INLINE void render_voice(int i, int32_t *out)
+#ifdef PLAT_HOST
+int syn_wavetable_trial_mode(int tr)
+{
+#ifndef GM_CLASSIC_VOICE_ONLY
+    return wt_mode(trk[tr].p, tk[tr].v[SP_LEGATO] == 2, trk[tr].p[P_E3]);
+#else
+    (void)tr;
+    return 0;
+#endif
+}
+#endif
+
+#ifdef GM_CLASSIC_VOICE_ONLY
+GM_INLINE
+#else
+GM_RAM static __attribute__((noinline))
+#endif
+void render_voice(int i, int32_t *out)
 {
     int t = vx[i].trk;
     const track_t *tp = vx[i].usep ? &vx[i].pv : &trk[t];   /* the matrix moved some of its parameters: its own */
+#ifndef GM_CLASSIC_VOICE_ONLY
+    int trial = wt_mode(tp->p, tk[t].v[SP_LEGATO] == 2, tp->p[P_E3]);
+    if (trial) {
+        GM_FAR(wt_render)((track_t *)tp, &vv[i], out, &vx[i].m, trial);
+        return;
+    }
+#endif
     analog_render((track_t *)tp, &vv[i], out, SYN_CTL, &vx[i].m);   /* (ENG_ANALOG.render, called directly: RAM code
                                                                      * calls no pointer) */
 }
