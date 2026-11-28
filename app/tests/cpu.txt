@@ -60,8 +60,6 @@ tap HOME
 wait 30
 tap HOME
 wait 30
-tap HOME   # (past the QUICK MIXER, 0.5)
-wait 30
 expect page 13
 expect setupview 0
 turn SELECT 3   # (0.5: past the MIDI and BT AUDIO views)

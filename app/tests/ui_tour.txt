@@ -361,7 +361,7 @@ wait 400
 shot ui_home.png
 tap HOME
 wait 400
-shot ui_song.png
+shot ui_qmix.png   # (the QUICK MIXER: HOME twice; the SONG page went in 0.5)
 press GLO   # (was 'tap GLO')
 wait 38
 release GLO

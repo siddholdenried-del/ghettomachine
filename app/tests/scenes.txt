@@ -103,18 +103,19 @@ expect clip1 1
 expect clip2 1
 expect clip3 1
 expect clip4 1
-# ---- LAUNCH NOW (SONG page, K3): a clip starts at once
+# ---- LAUNCH NOW (SETUP > TIMING, K1; on the SONG page until 0.5): a clip starts at once
 tap HOME
 wait 30
 tap HOME   # (past the QUICK MIXER, 0.5)
 wait 30
-expect page 11
-spin K3 2
+expect page 13
+turn SELECT 4
+wait 30
+spin K1 2
 wait 30
 expect launch 2
-tap HOME
+turn SELECT -4
 wait 30
-expect page 13
 tap HOME
 wait 30
 tap HOME
@@ -152,7 +153,11 @@ tap HOME
 wait 30
 tap HOME   # (past the QUICK MIXER, 0.5)
 wait 30
-expect page 11
-spin K3 -2
+expect page 13
+turn SELECT 4
+wait 30
+spin K1 -2
 wait 30
 expect launch 0
+turn SELECT -4
+wait 30

@@ -22,8 +22,6 @@ tap HOME
 wait 30
 tap HOME
 wait 30
-tap HOME   # (past the QUICK MIXER, 0.5)
-wait 30
 expect page 13
 spin K2 1
 wait 30
@@ -293,8 +291,6 @@ expect tmute 0
 tap HOME
 wait 30
 tap HOME   # (past the QUICK MIXER, 0.5)
-wait 30
-tap HOME
 wait 30
 expect page 13
 spin K1 1
@@ -735,8 +731,6 @@ expect bpm <152
 tap HOME
 wait 30
 tap HOME   # (past the QUICK MIXER, 0.5)
-wait 30
-tap HOME
 wait 30
 expect page 13
 spin K2 -1

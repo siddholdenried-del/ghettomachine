@@ -294,14 +294,14 @@ typedef struct {
         uint8_t level, pan, rev, dly;
     } mix[NTRK];
     uint8_t fx[FXP_NUM];                  /* the FX pages' knobs (dsp/fx.h) */
-    uint8_t song_n, song_on;              /* the song: its entries, and whether PLAY plays it */
+    uint8_t song_n, song_on;              /* (0.5: the song went: 0, kept in the format) */
     uint8_t click;                        /* the metronome (hold REC): bits 0-1 OFF, ON, REC (while recording); 2-3 the
                                            * count-in's bars (0 none); 4-7 its level, 1..15 (0: 10) */
     uint8_t recq;                         /* bits 0-1 recording's grid: 0 a step, 1 two, 2 four (1/16, 1/8, 1/4 at 1/16);
                                            * 2-3 MIDI CLOCK: 0 off, 1 sent, 2 followed; 4-5 LAUNCH, when a clip or
                                            * scene starts: 0 the bar, 1 the beat, 2 at once; 6 SOUNDS PER PATTERN */
     struct {
-        uint8_t pat, bars;                /* a pattern (0..15) for 1..16 bars */
+        uint8_t pat, bars;                /* (0.5: the song went; kept in the format) */
     } song[NSONG];
     pattern_t p[NPAT];
     uint8_t pots[2][NPADS + 1][NPOTS];   /* each kit's knobs: pads, then the kit */
@@ -327,7 +327,7 @@ typedef struct {
     uint16_t dpatch_size;
     uint8_t dpatch_kit;
     uint8_t mflags;                       /* SETUP > MIDI: bit 0 SEQ OUT (the sequencer's notes sent), 1 BLUETOOTH on, 2
-                                           * BT AUDIO on at power-on
+                                           * BT AUDIO on at power-on, 3-7 OUTPUT DELAY in 10 ms
                                            * (a spare byte until 0.5's MIDI page: 0 in every older save) */
     uint8_t fx2[8];                       /* format 10: the FX's second pages (fx.h FXP_DL_WIDTH ..: FXP_NUM on) */
     /* format 12: MIX PER PATTERN (SETUP K4; recq bit 7): a track's mixer strip is its clip's, as its sound is (pmix:
@@ -442,7 +442,7 @@ static inline void bit_set(uint32_t *b, int s) { b[s >> 5] |= 1u << (s & 31); }
 /* the scene grid (HOME): the 16 patterns' four parts are 16 x 4 clips. clip[t]: the pattern whose part track t plays,
  * and edits (-1: stopped; it edits the focused pattern's, proj.pat). A pattern started whole (a scene) sets all
  * four; a track's own launch only its own. qclip[t]: one waiting to start (-1 none, -2 to stop), at the bar, the beat
- * or at once (LAUNCH, on the SONG page) */
+ * or at once (LAUNCH: SETUP's TIMING view) */
 static volatile int8_t clip[NTRK], qclip[NTRK];
 static volatile uint8_t fill_on;          /* FILL held (HOME): the drums play the next pattern's part */
 static int clip_of(int t) { return clip[t] >= 0 ? clip[t] : proj.pat; }
@@ -546,6 +546,10 @@ static struct { uint8_t on, ch, note; int32_t left; } mo[MO_N];
 static uint8_t mo_n;                      /* notes out now (mo_tick is skipped at 0) */
 static const uint8_t PAD_GM[NPADS];
 static int seq_out(void) { return (int)(proj.mflags & 1u); }
+/* (0.5) OUTPUT DELAY (SETUP > TIMING K2): how late the sound reaches the player (Bluetooth audio, a computer
+ * monitoring the USB audio), 0..310 ms in tens (mflags bits 3-7: 0 in every older save). A perform key or a mute is
+ * taken as pressed that much earlier: ROLL repeats the step heard */
+static int out_delay_ms(void) { return (int)(proj.mflags >> 3) * 10; }
 
 static void mo_off(int i)
 {
@@ -1361,13 +1365,7 @@ static void project_check(void)           /* a loaded project's values kept in r
     proj.version = PROJ_VERSION;
     if (!dpreset_valid(proj.dpreset))
         proj.dpreset = (uint8_t)kit_factory(proj.kit);
-    if (proj.song_n > NSONG)
-        proj.song_n = 0;
-    proj.song_on &= 1u;
-    for (i = 0; i < NSONG; i++) {
-        proj.song[i].pat &= 15u;
-        proj.song[i].bars = (uint8_t)clamp(proj.song[i].bars, 1, 16);
-    }
+    proj.song_n = proj.song_on = 0;       /* (0.5: the song went; its bytes stay in the format, unused) */
 }
 
 static void psnd_fetch_all(void);
@@ -2240,11 +2238,6 @@ static struct {
     uint8_t slid[NTRK];                   /* the step just played slides into this one (NS_SLIDE, and it sounded) */
 } sq;
 static volatile uint8_t sel_trk;          /* the track picked (MIDI channel 1 plays it) */
-static struct {                           /* the song playing: its entry (-1: none), that entry's bars left */
-    volatile int8_t pos;
-    volatile uint8_t left, started;
-} srt = {-1, 0, 0};
-static int8_t song_from;                  /* the entry PLAY starts the song at (the SONG page's cursor, else 0) */
 
 /* a locked step: its knobs set just before the hit, the knob's own value put back at the pad's next hit that
  * has no lock on it (the locked hit rings out with its value). Audio interrupt, or the main loop in plat_lock() */
@@ -2795,17 +2788,6 @@ static int clips_waiting(void)
 
 static void seq_begin(void)               /* (the lock held, or in the audio interrupt: the count-in's end) */
 {
-    if (proj.song_on && proj.song_n) {    /* the song: its first (or the cursor's) entry's pattern */
-        int e = song_from >= 0 && song_from < proj.song_n ? song_from : 0;
-        srt.pos = (int8_t)e;
-        srt.left = proj.song[e].bars;
-        srt.started = 0;
-        proj.pat = proj.song[e].pat;
-        sq.queued = -1;
-        clips_all(proj.pat);
-    } else {
-        srt.pos = -1;
-    }
     seq_reset_tracks();
     sq.bar_left = 0.0f;
     sq.clock = 0;
@@ -2818,31 +2800,20 @@ static void seq_begin(void)               /* (the lock held, or in the audio int
     sq.playing = 1;
 }
 
-/* MIDI Continue (followed clock): from where the last Stop left every track, the bar and the song */
+/* MIDI Continue (followed clock): from where the last Stop left every track and the bar */
 static struct {
     uint8_t ok, pat;
     __typeof__(sq.t[0]) t[NTRK];
     float bar_left;
     uint32_t clock;
-    int8_t spos;
-    uint8_t sleft, sstarted;
 } cont;
 
 static void seq_continue(void)            /* (as seq_begin) */
 {
-    int t, song = proj.song_on && proj.song_n;
+    int t;
     seq_begin();
-    if (!cont.ok || (!song && cont.pat != proj.pat) || (song && (cont.spos < 0 || cont.spos >= proj.song_n)))
+    if (!cont.ok || cont.pat != proj.pat)
         return;                           /* nothing kept, or another pattern since: from the top */
-    if (song) {
-        srt.pos = cont.spos;
-        srt.left = cont.sleft;
-        srt.started = cont.sstarted;
-        if (proj.pat != proj.song[srt.pos].pat) {
-            proj.pat = proj.song[srt.pos].pat;
-            clips_all(proj.pat);
-        }
-    }
     for (t = 0; t < NTRK; t++) {
         sq.t[t].step = cont.t[t].step;
         sq.t[t].frac = cont.t[t].frac;
@@ -2880,7 +2851,6 @@ static void spp_set(int pos16)            /* a Song Position, sixteenths from th
     }
     cont.clock = (uint32_t)at;
     cont.pat = proj.pat;
-    cont.spos = -1;
     cont.ok = 1;
 }
 
@@ -2912,14 +2882,10 @@ static void seq_stop(void)
         }
         cont.bar_left = sq.bar_left;
         cont.clock = sq.clock;
-        cont.spos = srt.pos;
-        cont.sleft = srt.left;
-        cont.sstarted = srt.started;
     }
     mo_flush();
     sq.playing = 0;
     sub_on = 0;
-    srt.pos = -1;
     for (t = 0; t < NTRK; t++)
         sq.t[t].step = -1;
     locks_release();
@@ -3169,7 +3135,7 @@ static void midi_in(void)                 /* audio interrupt */
             continue;
         }
         if (st == 0xF2u) {                /* Song Position (0.5): followed and stopped, a Continue goes on from there */
-            if ((proj.recq >> 2 & 3u) == 2u && !sq.playing && !(proj.song_on && proj.song_n))
+            if ((proj.recq >> 2 & 3u) == 2u && !sq.playing)
                 spp_set((int)(d1 | d2 << 7));
             continue;
         }
@@ -3997,7 +3963,6 @@ static int drums2_mode(void)              /* this block: the drums to the second
  *   The perform keys (HOME and the QUICK MIXER, black keys 5-11): pf_engage / pf_disengage, as often as asked. */
 static volatile uint8_t fast_page;        /* (the main loop's) the perform keys are live: HOME, the QUICK MIXER */
 static volatile uint8_t fast_slow_play;   /* (the main loop's) PLAY would count in: RECORD on and a count-in set */
-static volatile int8_t fast_song_from;    /* (the main loop's) where PLAY would start the song */
 static volatile uint8_t play_evt, play_what, play_hold;
 static uint8_t play_seen;                 /* the main loop: the presses it has followed up */
 static uint8_t fast_play_was, fast_pf_was;
@@ -4044,7 +4009,6 @@ static void fast_input(void)              /* the audio interrupt, a block's star
         } else if (ck.count > 0 || fast_slow_play) {
             play_what = 3;
         } else {
-            song_from = fast_song_from;
             ck.count = 0;
             seq_begin();
             play_what = 1;
@@ -4191,22 +4155,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (SEQ_RUN) {
             float m;
             if (sq.bar_left < 0.5f) {      /* the bar first: a queued pattern starts there, every track at its step 1 */
-                if (srt.pos >= 0 && proj.song_on && proj.song_n) {   /* the song: an entry's bars, then the next */
-                    if (srt.pos >= proj.song_n)
-                        srt.pos = 0;
-                    if (!srt.started) {
-                        srt.started = 1;
-                    } else if (srt.left <= 1) {
-                        srt.pos = (int8_t)((srt.pos + 1) % proj.song_n);   /* (round again after the last) */
-                        srt.left = proj.song[srt.pos].bars;
-                        sq.queued = (int8_t)proj.song[srt.pos].pat;
-                    } else {
-                        srt.left--;
-                    }
-                }
                 if (sq.fskip) {           /* a scene's follow action: after its bars, the next scene */
                     sq.fskip = 0;
-                } else if (sq.queued < 0 && srt.pos < 0 && (proj.follow[proj.pat] & 7u) &&
+                } else if (sq.queued < 0 && (proj.follow[proj.pat] & 7u) &&
                            ++sq.fbars >= (proj.follow[proj.pat] >> 3) + 1) {
                     sq.queued = (int8_t)follow_target(proj.pat);
                 }
@@ -4618,10 +4569,10 @@ static void undo_step(int redo)
 }
 
 /* ------------------------------------------------------------------------ UI --- */
-enum { PG_SEQ, PG_EDIT, PG_MUTE, PG_HOME, PG_KIT, PG_KEYS, PG_ENV, PG_LFO, PG_ARP, PG_MIX, PG_FX, PG_SONG, PG_MST, PG_SETUP,
+enum { PG_SEQ, PG_EDIT, PG_MUTE, PG_HOME, PG_KIT, PG_KEYS, PG_ENV, PG_LFO, PG_ARP, PG_MIX, PG_FX, PG_GONE11 /* (SONG until 0.5: its number kept) */, PG_MST, PG_SETUP,
        PG_GEN, PG_PICK, PG_COLOR = 17, PG_V3_BUS, PG_QMIX };
 static const char *const PAGE_NAME[] = {"STEPS", "EDIT", "MUTE", "PATTERNS", "KIT", "KEYS", "ENV", "LFO", "ARP", "MIXER",
-                                        "FX", "SONG", "MASTER", "SETUP", "ACID", "PICK NOTES", "", "COLOR", "DrumEngine BUS",
+                                        "FX", "", "MASTER", "SETUP", "ACID", "PICK NOTES", "", "COLOR", "DrumEngine BUS",
                                         "QUICK MIXER"};
 static const char *const V3_BUS_LABEL[] = {"SATURATOR", "COMPRESSOR", "TRANSIENT", "LIMITER"};
 static const char *const V3_MODE_LABEL[] = {"STOCK", "DRY", "BUS"};
@@ -4686,7 +4637,6 @@ static struct {
     uint8_t mstpage;                      /* the master bus's: CHAIN, EQ, EQ 2, COMP, COMP 2, TAPE, STEREO, LIMIT */
     int8_t knob_k;                        /* the knob turned last (its card stands out a moment), -1 none */
     uint32_t knob_t, live_t;              /* when; when the meters were last drawn */
-    uint8_t scur;                         /* the SONG page's entry (song_n: the end, where a new one goes) */
     int8_t save_slot;                     /* SAVE held + PRESETS: the user slot the release saves to, -1 none */
     uint32_t shed_t;                      /* when the voice pool last moved */
     uint8_t rec;                          /* recording armed */
@@ -7068,97 +7018,6 @@ static void mst_knob(int k, int32_t e)
 
 static uint8_t fx_meter_shown;           /* the master bus's meters on (the pages that show them) */
 
-/* --------------------------------------------------------------------- SONG --- */
-/* the song: up to 32 entries, each a pattern for 1..16 bars; with SONG on, PLAY plays it, round again after the last */
-static void song_key(int k)               /* a white key on the SONG page: the cursor's entry that pattern, then on */
-{
-    int c = ui.scur;
-    char t[8], u[8];
-    uint32_t f = plat_lock();
-    if (c < proj.song_n) {
-        proj.song[c].pat = (uint8_t)k;
-    } else if (proj.song_n < NSONG) {
-        proj.song[proj.song_n].pat = (uint8_t)k;
-        proj.song[proj.song_n].bars = 1;
-        proj.song_n++;
-    } else {
-        plat_unlock(f);
-        app_say("SONG", "FULL");
-        return;
-    }
-    plat_unlock(f);
-    ui.scur = (uint8_t)(c + 1 <= proj.song_n ? c + 1 : proj.song_n);
-    dirty = 1;
-    int_text(c + 1, u);
-    t[0] = 'P';
-    two_digits(k + 1, t + 1);
-    app_say(u, t);
-}
-
-static void song_knob(int k, int32_t e)   /* K1 the entry's PATTERN, K2 its BARS, K4 SONG on / off */
-{
-    int c = ui.scur;
-    char t[8];
-    uint32_t f;
-    if (k == 3) {
-        proj.song_on = (uint8_t)clamp(proj.song_on + e, 0, 1);
-        dirty = 1;
-        app_say("SONG", proj.song_on ? "ON" : "OFF");
-        return;
-    }
-    if (k == 2) {                         /* LAUNCH: when a clip or scene starts */
-        static const char *const LN[3] = {"BAR", "BEAT", "NOW"};
-        int v = clamp(launch_mode() + e, 0, 2);
-        proj.recq = (uint8_t)((proj.recq & ~0x30u) | (uint32_t)v << 4);
-        dirty = 1;
-        app_say("LAUNCH", LN[v]);
-        return;
-    }
-    if (c >= proj.song_n) {
-        app_say("THE END", "PRESS A PATTERN");
-        return;
-    }
-    f = plat_lock();
-    if (k == 0)
-        proj.song[c].pat = (uint8_t)clamp(proj.song[c].pat + e, 0, NPAT - 1);
-    else
-        proj.song[c].bars = (uint8_t)clamp(proj.song[c].bars + e, 1, 16);
-    plat_unlock(f);
-    dirty = 1;
-    if (k == 0) {
-        t[0] = 'P';
-        two_digits(proj.song[c].pat + 1, t + 1);
-        app_say("PATTERN", t);
-    } else {
-        int_text(proj.song[c].bars, t);
-        app_say("BARS", t);
-    }
-}
-
-static void song_oct(int up)              /* OCT-: the cursor's entry gone; OCT+: a copy of it after it */
-{
-    int c = ui.scur, i;
-    uint32_t f;
-    if (c >= proj.song_n)
-        return;
-    f = plat_lock();
-    if (!up) {
-        for (i = c; i + 1 < proj.song_n; i++)
-            proj.song[i] = proj.song[i + 1];
-        proj.song_n--;
-    } else if (proj.song_n < NSONG) {
-        for (i = proj.song_n; i > c + 1; i--)
-            proj.song[i] = proj.song[i - 1];
-        proj.song[c + 1] = proj.song[c];
-        proj.song_n++;
-        ui.scur = (uint8_t)(c + 1);
-    }
-    plat_unlock(f);
-    if (ui.scur > proj.song_n)
-        ui.scur = proj.song_n;
-    dirty = 1;
-    app_say(up ? "COPIED" : "DELETED", "");
-}
 
 /* ------------------------------------------------------------------ common --- */
 static int page_fits(int pg);
@@ -7187,7 +7046,7 @@ static void track_pick(int tr)
          * track hasn't (KEYS on the drums, MUTE on a synth ...) goes to the track's own */
         if (!page_fits(ui.page) || (old_pick && cross && ui.page != PG_EDIT && ui.page != PG_HOME &&
                                     ui.page != PG_QMIX && ui.page != PG_LFO && ui.page != PG_MIX && ui.page != PG_FX &&
-                                    ui.page != PG_SONG && ui.page != PG_MST && ui.page != PG_SETUP))
+                                    ui.page != PG_MST && ui.page != PG_SETUP))
             ui.page = (uint8_t)home_page(tr);
         ui.held_step = -1;
         if (ui.spage >= npages() || old_pick)
@@ -7469,6 +7328,25 @@ static void setup_knob(int k, int32_t e)  /* SETUP: K1 MIDI CLOCK, K2 SOUNDS, K3
     }
     if (ui.setup_view == 2) {
         gbta_knob(k, e);
+        return;
+    }
+    if (ui.setup_view == 4) {             /* TIMING: K1 LAUNCH, K2 OUTPUT DELAY */
+        static const char *const LN[3] = {"BAR", "BEAT", "NOW"};
+        char t[12];
+        if (k == 0) {
+            v = clamp(launch_mode() + e, 0, 2);
+            proj.recq = (uint8_t)((proj.recq & ~0x30u) | (uint32_t)v << 4);
+            app_say("LAUNCH", LN[v]);
+        } else if (k == 1) {
+            v = clamp((int)(proj.mflags >> 3) + e, 0, 31);
+            proj.mflags = (uint8_t)((proj.mflags & 7u) | (uint32_t)v << 3);
+            int_text(v * 10, t);
+            text_cat(t, " MS");
+            app_say("OUTPUT DELAY", t);
+        } else {
+            return;
+        }
+        dirty = 1;
         return;
     }
     if (ui.setup_view)
@@ -9019,8 +8897,6 @@ static void knob(int k, int32_t e)        /* KNOB 1..4 (k 0..3) on the page show
         iedit_knob(k, e);
     } else if (inst && ui.page == PG_ENV) {
         ienv_knob(k, e);
-    } else if (ui.page == PG_SONG) {
-        song_knob(k, e);
     } else if (ui.page == PG_MIX) {
         mix_knob(k, e);
     } else if (ui.page == PG_V3_BUS) {
@@ -9242,8 +9118,6 @@ static void input(void)
         } else if (btn >> B_EDIT & 1u) {  /* EDIT + OCT- / OCT+: undo / redo */
             ui.edit_used = 1;
             undo_step(up);
-        } else if (ui.page == PG_SONG) {
-            song_oct(up);
         } else if (!inst && ui.page == PG_MUTE && up) {
             uint32_t f;
             undo_mark(0);
@@ -9294,8 +9168,8 @@ static void input(void)
         else
             ed_back(ED_ENV);
     }
-    if (pressed >> B_HOME & 1u)           /* HOME: the patterns, the quick mixer, the song, SETUP, then back */
-        ui.page = (uint8_t)(ui.page == PG_HOME ? PG_QMIX : ui.page == PG_QMIX ? PG_SONG : ui.page == PG_SONG ? PG_SETUP
+    if (pressed >> B_HOME & 1u)           /* HOME: the patterns, the quick mixer, SETUP, then back */
+        ui.page = (uint8_t)(ui.page == PG_HOME ? PG_QMIX : ui.page == PG_QMIX ? PG_SETUP
                             : ui.page == PG_SETUP ? home_page(ui.trk) : PG_HOME);
     if (pressed >> B_GLO & 1u) {          /* the mixer: LEVEL, PAN, REVERB, DELAY; the master bus's pages; then back */
         if (btn >> B_REC & 1u) {          /* REC + GLO: the track's part erased, to record again */
@@ -9317,7 +9191,6 @@ static void input(void)
     /* PLAY: the audio interrupt took the press (fast_input); here what it left */
     fast_page = (uint8_t)(ui.page == PG_HOME || ui.page == PG_QMIX);
     fast_slow_play = (uint8_t)(ui.rec && countin_bars());
-    fast_song_from = (int8_t)(ui.page == PG_SONG ? ui.scur : 0);
     if (play_evt != play_seen) {
         const uint8_t what = play_what;
         if (what == 2) {                  /* held there: the stop itself, and a save that waited for it */
@@ -9337,7 +9210,6 @@ static void input(void)
                 app_say("COUNT-IN", "OFF");
             } else if (ui.rec && countin_bars()) {   /* recording: the count-in, then the sequencer (app_render) */
                 uint32_t f = plat_lock();
-                song_from = (int8_t)(ui.page == PG_SONG ? ui.scur : 0);
                 sq.clock = 0;
                 ck.to_next = 0.0f;
                 ck.beat = 0;
@@ -9346,7 +9218,6 @@ static void input(void)
                 ck.count = (int32_t)(bar_samples() * (float)countin_bars());
                 plat_unlock(f);
             } else {
-                song_from = (int8_t)(ui.page == PG_SONG ? ui.scur : 0);
                 seq_start();
             }
         }
@@ -9449,8 +9320,6 @@ static void input(void)
         if (ui.btn >> B_SAVE & 1u) {      /* SAVE held: the pattern copied to this slot */
             ui.save_used = 1;
             pattern_copy_to((int)k);
-        } else if (ui.page == PG_SONG) {
-            song_key((int)k);
         } else if (ui.page == PG_QMIX) {   /* the drums: a lane's mute; T2-T4: keys 1-4 the moves, the rest nothing */
             if (!inst) {
                 if ((int)k < NPADS)
@@ -9521,9 +9390,6 @@ static void input(void)
             } else if (k - NTRK < NPF) {  /* black 5-11: the perform keys, while held */
                 pf_press((int)k - NTRK);
             }
-        } else if (ui.page == PG_SONG) {
-            if (k < NTRK)
-                track_mute((int)k);
         } else if (!inst) {
             pad_pick((int)k);
             if (ui.page == PG_MUTE)
@@ -9581,14 +9447,14 @@ static void input(void)
             ui.color_page = (uint8_t)clamp(ui.color_page+e,0,1);
         } else if (ui.page == PG_SETUP) {   /* SETUP: SELECT turns to the CPU by stage and back */
             char t[16];
-            ui.setup_view = (uint8_t)clamp(ui.setup_view + e, 0, 3);
+            ui.setup_view = (uint8_t)clamp(ui.setup_view + e, 0, 4);
             t[0] = 0;
             if (ui.setup_view == 3) {
                 text_cat(t, "CPU ");
                 int_text((int32_t)plat_cpu_pct(), t + 4);
                 text_cat(t, "%");
             }
-            app_say("SETUP", ui.setup_view == 3 ? t : ui.setup_view == 2 ? "BLUETOOTH AUDIO" : ui.setup_view ? "MIDI, BLUETOOTH"
+            app_say("SETUP", ui.setup_view == 4 ? "TIMING" : ui.setup_view == 3 ? t : ui.setup_view == 2 ? "BLUETOOTH AUDIO" : ui.setup_view ? "MIDI, BLUETOOTH"
                              : "CLOCK, SOUNDS");
         } else if (ui.held_step >= 0 && !(inst && (ui.page == PG_EDIT || ui.page == PG_ENV || ui.page == PG_LFO))) {
             /* (there: pages to lock on) */
@@ -9604,8 +9470,6 @@ static void input(void)
             ui.epage = (uint8_t)clamp(ui.epage + e, 0, inst_epages(ui.trk) - 1);
         } else if (inst && ui.page == PG_ENV) {
             ui.envpage = (uint8_t)clamp(ui.envpage + e, 0, NENVPAGE - 1);
-        } else if (ui.page == PG_SONG) {
-            ui.scur = (uint8_t)clamp(ui.scur + e, 0, proj.song_n);
         } else if (ui.page == PG_MIX || ui.page == PG_MST) {   /* one row of pages: the mixer's, the master bus's */
             int g = clamp((ui.page == PG_MIX ? ui.mixpage : NMIXPAGE + ui.mstpage) + e, 0, NMIXPAGE + NMSTPAGE - 1);
             ui.page = g < NMIXPAGE ? PG_MIX : PG_MST;
@@ -9664,15 +9528,7 @@ static void lights(void)
 {
     uint32_t bk = 0, wk = 0, dimk = 0, b = 0, k;
     int tr = ui.trk;
-    if (ui.page == PG_SONG) {             /* the cursor's entry's pattern lit, the song's others dim */
-        for (k = 0; k < proj.song_n; k++)
-            dimk |= 1u << WK[proj.song[k].pat];
-        if (ui.scur < proj.song_n)
-            wk |= 1u << WK[proj.song[ui.scur].pat];
-        for (k = 0; k < NTRK; k++)
-            if (!(proj.tmute >> k & 1u))
-                bk |= 1u << BK[k];
-    } else if (ui.page == PG_HOME) {
+    if (ui.page == PG_HOME) {
         int tk = home_trkkey();
         for (k = 0; k < 16u; k++) {       /* a track key held: its clips (the one playing lit); else the scenes */
             int lit = tk >= 0 ? clip[tk] == (int)k : (int)k == proj.pat;
@@ -9774,7 +9630,7 @@ static void lights(void)
     if (ui.page != PG_KEYS)
         b |= 1u << (ui.page == PG_SEQ || ui.page == PG_GEN || ui.page == PG_PICK ? B_SEQ : ui.page == PG_EDIT ? B_EDIT : ui.page == PG_MUTE || ui.page == PG_ENV ? B_ENV
                     : ui.page == PG_LFO ? B_LFO : ui.page == PG_ARP ? B_ARP : ui.page == PG_FX || ui.page == PG_COLOR || ui.page == PG_V3_BUS ? B_FX
-                    : ui.page == PG_HOME || ui.page == PG_QMIX || ui.page == PG_SONG || ui.page == PG_SETUP ? B_HOME
+                    : ui.page == PG_HOME || ui.page == PG_QMIX || ui.page == PG_SETUP ? B_HOME
                     : B_GLO);
     if (sq.playing)
         b |= LED_PLAY_GREEN;
@@ -9797,7 +9653,7 @@ static void lights(void)
 
 /* ------------------------------------------------------------------- screen --- */
 /* GhettoMachine's look (0.2): bright colour blocks, clear controls, meters everywhere. The page and the knob strip are
- * the section's colour (the track's; cream for HOME, SONG and the mixer; cyan for FX; rose for the master bus), drawn
+ * the section's colour (the track's; cream for HOME, SETUP and the mixer; cyan for FX; rose for the master bus), drawn
  * on in ink; the band above and the knob cards are dark, in that colour. Top to bottom:
  *   the band (240 x 44, y 0): big, what this is; then the page and what it's on; the pattern and the tempo; the
  *     page's dots; the output's two meters (before MASTER) at the right edge. A change shows here, large, a moment.
@@ -9824,7 +9680,7 @@ static void lights(void)
 #define C_FOCUS C_ACID                        /* a lock */
 #define C_METER C_NOW                         /* live readings: now */
 #define C_INK C_CANVAS                        /* black type: on acid green, yellow or white */
-#define C_CREAM C_ACID                        /* HOME, SONG, SETUP and the mixer */
+#define C_CREAM C_ACID                        /* HOME, SETUP and the mixer */
 #define C_BANDBG C_FRAME
 #define C_TILE C_FIELD
 #define C_TILET C_BONE
@@ -9898,7 +9754,7 @@ static uint16_t sec_col(void)             /* the section's colour */
     if (rec_page())
         return C_RECCOL;
     switch (ui.page) {
-    case PG_HOME: case PG_QMIX: case PG_SONG: case PG_MIX: case PG_SETUP: return C_CREAM;
+    case PG_HOME: case PG_QMIX: case PG_MIX: case PG_SETUP: return C_CREAM;
     case PG_FX: case PG_V3_BUS: return C_FXCOL;
     case PG_MST: return C_MSTCOL;
     default: return trk_rgb(ui.trk);
@@ -10257,8 +10113,8 @@ static void band(void)
         upper(t);
         fit(&FONT_MS, t, 232 - xl - 10, u);
         text_r(232, 2, &FONT_MS, u, C_NOW);
-    } else {                              /* the tempo; the pattern (the song's entry), the next blinking; play, rec */
-        int home = ui.page == PG_HOME || ui.page == PG_SONG, bp = home ? proj.pat : clip_of(ui.trk);
+    } else {                              /* the tempo; the pattern, the next blinking; play, rec */
+        int home = ui.page == PG_HOME, bp = home ? proj.pat : clip_of(ui.trk);
         int q = sq.queued >= 0 ? sq.queued : (!home && qclip[ui.trk] >= 0) ? qclip[ui.trk] : -1;
         int_text(proj.bpm10 / 10, u);
         text_cat(u, " BPM");
@@ -10270,10 +10126,7 @@ static void band(void)
             xr -= 8 + text_w(&FONT_MS, u);
             cv_text(xr, 2, &FONT_MS, u, C_NOW);
         }
-        if (srt.pos >= 0 && sq.playing) {
-            u[0] = 'S';
-            two_digits(srt.pos + 1, u + 1);
-        } else if (!home && clip[ui.trk] < 0) {
+        if (!home && clip[ui.trk] < 0) {
             u[0] = u[1] = '-';
             u[2] = 0;
         } else {
@@ -10386,7 +10239,7 @@ static void strip(void)                   /* four cells, K1..K4 as the knobs sit
 }
 
 /* ---- each kind of page's four knobs */
-enum { KD_SEQ, KD_HELD, KD_STOOL, KD_DHIT, KD_DRUM, KD_KIT, KD_MODEL, KD_INST, KD_ENV, KD_LFO, KD_ARP, KD_MIX, KD_FX, KD_MST, KD_SONG, KD_REC, KD_PF,
+enum { KD_SEQ, KD_HELD, KD_STOOL, KD_DHIT, KD_DRUM, KD_KIT, KD_MODEL, KD_INST, KD_ENV, KD_LFO, KD_ARP, KD_MIX, KD_FX, KD_MST, KD_REC, KD_PF,
        KD_SETUP, KD_FOLLOW, KD_GEN, KD_COLOR, KD_QMIX };
 
 static int fx_mid(int i)                  /* a two-way FX knob's middle, or -1 */
@@ -10682,6 +10535,19 @@ static int kinfo(int kind, int page, int k, card_t *c)   /* knob k on page page 
                 card_put(c, NM[k], k == 2 ? "UP / DOWN" : "UP: LOOK", 0, 0, 1, -1);
             return 1;
         }
+        if (page == 4) {                  /* TIMING */
+            static const char *const LN[3] = {"BAR", "BEAT", "NOW"};
+            if (k == 0) {
+                card_put(c, "LAUNCH", LN[launch_mode()], launch_mode(), 0, 2, -1);
+            } else if (k == 1) {
+                int_text(out_delay_ms(), t);
+                text_cat(t, " MS");
+                card_put(c, "OUT DELAY", t, (int)(proj.mflags >> 3), 0, 31, -1);
+            } else {
+                return 0;
+            }
+            return 1;
+        }
         if (page)
             return 0;
         if (k == 0) {
@@ -10761,29 +10627,6 @@ static int kinfo(int kind, int page, int k, card_t *c)   /* knob k on page page 
             card_put(c, "LEVEL", t, click_level(), 1, 15, -1);
         }
         return 1;
-    case KD_SONG: {
-        static const char *const N[4] = {"PATTERN", "BARS", "LAUNCH", "SONG"};
-        static const char *const LN[3] = {"BAR", "BEAT", "NOW"};
-        if (k == 2) {
-            card_put(c, N[2], LN[launch_mode()], launch_mode(), 0, 2, -1);
-            return 1;
-        }
-        if (k == 3) {
-            card_put(c, N[3], proj.song_on ? "ON" : "OFF", proj.song_on, 0, 1, -1);
-            return 1;
-        }
-        if (ui.scur >= proj.song_n)
-            return 0;
-        if (k == 0) {
-            t[0] = 'P';
-            two_digits(proj.song[ui.scur].pat + 1, t + 1);
-            card_put(c, N[0], t, proj.song[ui.scur].pat, 0, NPAT - 1, -1);
-        } else {
-            int_text(proj.song[ui.scur].bars, t);
-            card_put(c, N[1], t, proj.song[ui.scur].bars, 1, 16, -1);
-        }
-        return 1;
-    }
     }
     return 0;
 }
@@ -12470,6 +12313,24 @@ static int ble_word(void)                 /* 0 not built, 1 off, 2 starting, 3 w
 #endif
 }
 
+static void page_timing(void)             /* SETUP's last view (0.5): LAUNCH, OUTPUT DELAY */
+{
+    static const char *const LN[3] = {"AT THE BAR", "AT THE BEAT", "AT ONCE"};
+    char t[24];
+    band_set(C_CREAM, "ALL", "TIMING", "PERFORM KEYS, MUTES: ON THE 16TH", 0, 0);
+    rrect(3, 2, 234, 40, 6, C_PANEL);
+    cv_text(10, 4, &FONT_XS, "A PATTERN OR CLIP STARTS (LAUNCH)", C_TXT2);
+    cv_text(10, 20, &FONT_S, LN[launch_mode()], TH_TXT);
+    rrect(3, 46, 234, 84, 6, C_PANEL);
+    cv_text(10, 48, &FONT_XS, "OUTPUT DELAY: HOW LATE YOU HEAR IT", C_TXT2);
+    int_text(out_delay_ms(), t);
+    text_cat(t, " MS");
+    cv_text(10, 64, &FONT_B, t, TH_TXT);
+    cv_text(10, 92, &FONT_XS, "BLUETOOTH AUDIO: ABOUT 150-250", C_TXT2);
+    cv_text(10, 108, &FONT_XS, "USB THROUGH A COMPUTER: ABOUT 10-30", C_TXT2);
+    cards_of(KD_SETUP, 4);
+}
+
 static void page_midi(void)               /* SETUP's second view: SEQ OUT and Bluetooth MIDI */
 {
     static const char *const BW[6] = {"NOT IN THIS BUILD", "OFF", "STARTING", "ON: PAIR FROM A COMPUTER OR PHONE",
@@ -12510,6 +12371,10 @@ static void page_setup(void)              /* SETUP: MIDI CLOCK; SOUNDS shared or
 {
     static const char *const CL[3] = {"OFF: THE FM-1'S OWN TEMPO", "SENT: 24 A BEAT, START, STOP", "FOLLOWED: TEMPO, START, STOP"};
     int t, k, pp = sounds_pp();
+    if (ui.setup_view == 4) {
+        page_timing();
+        return;
+    }
     if (ui.setup_view == 3) {
         page_cpu();
         return;
@@ -12541,40 +12406,6 @@ static void page_setup(void)              /* SETUP: MIDI CLOCK; SOUNDS shared or
         }
     }
     cards_of(KD_SETUP, 0);
-}
-
-static void page_song(void)               /* the song: its entries, the cursor's, the one playing */
-{
-    int r, first, i;
-    char t[24], u[8];
-    int_text(proj.song_n, t);
-    text_cat(t, proj.song_n == 1 ? " ENTRY" : " ENTRIES");
-    text_cat(t, proj.song_on ? ", ON" : ", OFF");
-    band_set(C_CREAM, "ALL", "SONG", t, 0, 0);
-    first = clamp(ui.scur - 3, 0, proj.song_n + 1 > 7 ? proj.song_n + 1 - 7 : 0);
-    for (r = 0; r < 7; r++) {
-        int e = first + r, y = 2 + r * 18, me = e == ui.scur;
-        if (e > proj.song_n)
-            break;
-        rrect(3, y, 234, 16, 4, me ? C_VIOLET : C_PANEL);   /* the cursor's entry: selected */
-        if (e == proj.song_n) {
-            cv_text(12, y, &FONT_S, e < NSONG ? "+ A PATTERN KEY ADDS ONE" : "(FULL)", me ? C_INK : C_TXT2);
-            continue;
-        }
-        if (sq.playing && srt.pos == e)
-            rrect(3, y, 8, 16, 3, me ? C_INK : TH_FG);
-        two_digits(e + 1, u);
-        cv_text(16, y, &FONT_S, u, me ? C_INK : C_TXT2);
-        t[0] = 'P';
-        two_digits(proj.song[e].pat + 1, t + 1);
-        cv_text(46, y - 1, &FONT_B, t, me ? C_INK : TH_TXT);
-        int_text(proj.song[e].bars, t);
-        text_cat(t, proj.song[e].bars == 1 ? " BAR" : " BARS");
-        cv_text(96, y, &FONT_S, t, me ? C_INK : C_TXT2);
-        for (i = 0; i < proj.song[e].bars && i < 16; i++)   /* its bars as ticks */
-            cv_rect(160 + i * 4, y + 5, 3, 6, me ? C_INK : C_GRID);
-    }
-    cards_of(KD_SONG, 0);
 }
 
 static void page_qmix(void)               /* the QUICK MIXER: the tracks (the picked one lit), its white keys, its knobs */
@@ -13266,7 +13097,7 @@ static const char *help_text(void)
         return "WHITE: SCENE   PAD 1-4: MUTE TRACK\nPAD + WHITE: THAT TRACK'S CLIP ONLY\n"
                "PAD + OCT-: STOP IT   PAD + OCT+: SOLO\nWHITE + K1 / K2: FOLLOW ACTION\n"
                "BLACK 5-11 HELD: PERFORM KEYS (K1)\nOCT-: TAP TEMPO   OCT+ HELD: TAPE STOP\n"
-               "SEL + SELECT: NUDGE\nHOME: QUICK MIXER, SONG, SETUP";
+               "SEL + SELECT: NUDGE\nHOME: QUICK MIXER, SETUP";
     case PG_QMIX:
         return "PAD 1-4: THE TRACK (NO MUTE HERE)\nK1-K4: LEVEL REVERB DELAY PAN\n"
                "DRUMS: WHITE 1-11 MUTE LANES\nT2-T4: WHITE HELD: FILTER, SENDS,\n   ROLL, STUTTER, OCTAVE\n"
@@ -13288,9 +13119,6 @@ static const char *help_text(void)
     case PG_SETUP:
         return "SELECT: SETUP, MIDI, BT AUDIO, CPU\nK1 CLOCK   K2 SOUNDS PER PATTERN\nK3 USB PORT   K4 MIX PER PATTERN\n"
                "MIDI: K1 SEQ OUT (THE SEQUENCER'S\n   NOTES SENT)   K2 BLUETOOTH";
-    case PG_SONG:
-        return "WHITE: SET THE ENTRY, MOVE ON\nSELECT: CURSOR   K1 PATTERN  K2 BARS\n"
-               "K3 LAUNCH   K4 SONG ON / OFF\nOCT+: COPY ENTRY   OCT-: DELETE IT";
     default:
         return "SELECT: PAGES OR THE CURSOR";
     }
@@ -13350,7 +13178,6 @@ static void page(void)
     case PG_MUTE: page_mute(); break;
     case PG_HOME: page_home(); break;
     case PG_QMIX: page_qmix(); break;
-    case PG_SONG: page_song(); break;
     case PG_SETUP: page_setup(); break;
     case PG_KIT:
         kit_band("KIT", "THE KIT'S OWN KNOBS", 0, 0);
@@ -13393,7 +13220,6 @@ static int page_moves(void)               /* a page whose picture moves by itsel
         return !inst || ui.epage == 0 || ui.epage == 1 || ui.epage == 3 || ui.epage == EP_OSC2 || ui.epage == EP_SHAPER;
     case PG_ENV: return inst;
     case PG_V3_BUS: return 1;
-    case PG_SONG: return sq.playing;
     case PG_SETUP: return ui.setup_view;
     case PG_MST: return ui.mstpage != 5;    /* (all but TAPE: live now, the EQ's spectrum too) */
     default: return 0;
@@ -14111,14 +13937,8 @@ int app_expect(const char *what, int *got)
         *got = pool_now;
     else if (!strcmp(what, "gr"))         /* the master compressor's reduction now, dB x 10 */
         *got = (int)(fx_gr() * 10.0f);
-    else if (!strcmp(what, "songn"))
-        *got = proj.song_n;
-    else if (!strcmp(what, "songon"))
-        *got = proj.song_on;
-    else if (!strcmp(what, "spos"))       /* the song's entry playing (1-based), 0 none */
-        *got = srt.pos + 1;
-    else if (!strcmp(what, "scur"))
-        *got = ui.scur + 1;
+    else if (!strcmp(what, "outdly"))     /* OUTPUT DELAY, ms */
+        *got = out_delay_ms();
     else if (!strcmp(what, "dpreset"))
         *got = proj.dpreset;
     else if (!strcmp(what, "kitcustom"))
@@ -14129,13 +13949,7 @@ int app_expect(const char *what, int *got)
             return 0;
         *got = drum_model(pad);
     }
-    else if (!strncmp(what, "songe", 5)) {   /* songeS_K: entry S (1-based), K 0 its pattern (1-based), 1 its bars */
-        int e = atoi(what + 5) - 1;
-        const char *u = strchr(what, '_');
-        if (e < 0 || e >= NSONG || !u)
-            return 0;
-        *got = atoi(u + 1) ? proj.song[e].bars : proj.song[e].pat + 1;
-    } else if (!strncmp(what, "usnd", 4) || !strncmp(what, "ukit", 4)) {   /* usndS, ukitS: user slot S (1-based) used */
+    else if (!strncmp(what, "usnd", 4) || !strncmp(what, "ukit", 4)) {   /* usndS, ukitS: user slot S (1-based) used */
         int i = atoi(what + 4) - 1;
         if (i < 0 || i >= (what[1] == 's' ? NUSER : NUKIT))
             return 0;

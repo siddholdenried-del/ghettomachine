@@ -1,4 +1,4 @@
-# HOME's PATTERNS and QUICK MIXER (0.5): HOME opens PATTERNS, again the QUICK MIXER, then SONG and SETUP as before.
+# HOME's PATTERNS and QUICK MIXER (0.5): HOME opens PATTERNS, again the QUICK MIXER, then SETUP (SONG went in 0.5).
 # PATTERNS shows the pattern playing and the one to come apart; the change at the bar as it was. QUICK MIXER: a track
 # key picks a track (one press: no mute, no stop); K1 LEVEL, K2 REVERB, K3 DELAY, K4 PAN are the mixer's own values;
 # the black keys 5-11 the perform keys; on the drums the white keys mute lanes (their audio: the hits go on, so a tail
@@ -292,7 +292,7 @@ expect rmask 4
 expect poct3 1
 tap HOME
 wait 60
-expect page 11
+expect page 13
 expect qmheld 0
 expect pcut3 0
 expect prb3 0

@@ -10,9 +10,7 @@ wait 600
 tap PLAY
 wait 100
 expect midi_out 0
-# ---- SETUP (HOME four times), SELECT: the MIDI view; K1 SEQ OUT on
-tap HOME
-wait 30
+# ---- SETUP (HOME three times), SELECT: the MIDI view; K1 SEQ OUT on
 tap HOME
 wait 30
 tap HOME

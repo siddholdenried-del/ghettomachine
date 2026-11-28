@@ -54,8 +54,6 @@ tap HOME
 wait 30
 tap HOME
 wait 30
-tap HOME
-wait 30
 expect page 13
 spin K1 2
 wait 30
