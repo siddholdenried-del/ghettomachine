@@ -12409,7 +12409,7 @@ static void page_timing(void)             /* SETUP's last view (0.5): LAUNCH, OU
 {
     static const char *const LN[3] = {"AT THE BAR", "AT THE BEAT", "AT ONCE"};
     char t[24];
-    band_set(C_CREAM, "ALL", "TIMING", "PERFORM KEYS, MUTES: ON THE 16TH", 0, 0);
+    band_set(C_CREAM, "ALL", "TIMING", "FX, MUTES: ON THE 16TH", 0, 0);
     rrect(3, 2, 234, 40, 6, C_PANEL);
     cv_text(10, 4, &FONT_XS, "A PATTERN OR CLIP STARTS (LAUNCH)", C_TXT2);
     cv_text(10, 20, &FONT_S, LN[launch_mode()], TH_TXT);
