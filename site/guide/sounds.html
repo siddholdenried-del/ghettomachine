@@ -1,6 +1,6 @@
 <p class="gm-guide-lead">T2, T3 and T4 each have their own sound. Start with a preset, make one change you can hear, then save it into a user slot when it earns a place in another pattern.</p>
 
-<h2 id="choose-a-mode">Choose MONO, POLY or SAMPLER</h2>
+<h2 id="choose-a-mode">Choose MONO or POLY</h2>
 <p>Turn ALGORITHM to an instrument track. In <strong>EDIT → VOICE</strong>, <strong>TYPE</strong> chooses the engine. <strong>LEVEL</strong> sets the sound's level before the mixer. <strong>PRESETS</strong> selects a whole sound, not merely a waveform.</p>
 <table>
 <caption>Voice modes and what you can play</caption>
@@ -8,15 +8,15 @@
 <tbody>
 <tr><th scope="row">MONO</th><td>Bass, leads and single-note lines.</td><td>UNISON 1–4 stacks voices per note. GLIDE controls transition time. With held keys, releasing the newest note returns to an older one that is still held.</td></tr>
 <tr><th scope="row">POLY</th><td>Chords, pads and overlapping tails.</td><td>Up to eight voices per track, within a 16-voice pool shared by the instrument tracks. Release and unison can use up that pool quickly.</td></tr>
-<tr><th scope="row">SAMPLER</th><td>A recorded sound or imported WAV played at different pitches.</td><td>Set trim, loop, root and pitch under EDIT. FILTER, ENV and the shaper can still shape the sound. See <a href="/guide/recording/#sampling">Sampling</a>.</td></tr>
 </tbody></table>
+<p><strong>Voice priority:</strong> when a dense mix runs out of voices, MONO leads and basses have priority over POLY voices. The CPU guard drops poly tails and notes before shedding an active mono line. An idle MONO track does not set aside a voice: the other tracks can use the available pool until it plays.</p>
 <p><strong>LEGATO</strong> on EDIT → MORE: OFF starts the envelopes for each note; ON keeps tied envelopes and allows GLIDE; SLIDE glides only tied notes. On an acid part, the generator's explicit slide marks can glide without a new attack regardless of the LEGATO setting.</p>
 
-<h2 id="track-inserts">Set an instrument insert</h2>
-<p>On T2, T3 or T4, hold <strong>SEL</strong> and tap <strong>FX</strong>. <strong>SELECT</strong> chooses Phaser, Trem / Pan, Chorus, Flanger, Comb, Env Filter, Freq Shift, Micro Pitch, Resonator or OFF. K1–K3 shape the selected mode and <strong>K4 MIX</strong> sets the wet level. Zero mix bypasses the insert without losing its other knob values. Tap FX to go back.</p>
-<p>One insert per track. The insert is before the pan, USB stem and the shared reverb and delay sends. Muting the track cuts its insert tail; the already-ringing shared effects can continue. Settings are saved with the project, and older projects load with inserts off.</p>
+<h2 id="track-inserts">Use the shared effects</h2>
+<p>This build has no dedicated synth insert or Color bus. Use the waveshaper to change the voice itself and send the track to the shared <a href="/guide/mixer/#send-effects">BongVerb and BongDelay</a> for space or throws.</p>
+
 <h2 id="edit-pages">Find each sound parameter</h2>
-<p>Press EDIT repeatedly, or use SELECT while on its pages. The four cards on screen correspond to K1–K4. The sampler has its own sample pages instead of the normal oscillator pages.</p>
+<p>Press EDIT repeatedly, or use SELECT while on its pages. The four cards on screen correspond to K1–K4.</p>
 <table>
 <caption>Synth EDIT pages</caption>
 <thead><tr><th scope="col">Page</th><th scope="col">K1</th><th scope="col">K2</th><th scope="col">K3</th><th scope="col">K4</th></tr></thead>

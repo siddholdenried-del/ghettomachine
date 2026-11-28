@@ -46,6 +46,12 @@
 <h2 id="beat-generator">Make variations with BEAT</h2>
 <p>Press <strong>SEQ</strong> on Drum Steps to open <strong>BEAT</strong>. Turn SELECT for MORE, LINE and KEEP. Use <strong>OCT+</strong> for a new seed, <strong>OCT−</strong> for a smaller mutation, or <strong>MORE → K4 ROLLS</strong> to add closed-hat ratchets. In <strong>KEEP</strong>, K1 picks a lane and K2 protects it. Keep the kick and snare you like, then roll the hats again. BEAT writes ordinary hits into the pattern and replaces unprotected hits; use Undo if you prefer the old beat.</p>
 
+<h2 id="step-conditions">Make a step play on selected passes</h2>
+<p>On <strong>STEPS</strong>, hold an existing drum hit or synth note, also hold <strong>SEL</strong>, then turn <strong>SELECT</strong>. Choose <strong>ALWAYS</strong>, <strong>FIRST PASS</strong>, or <strong>EVERY 2</strong> through <strong>EVERY 8</strong>. FIRST PASS plays on the first pass after the clip starts; EVERY 2 plays on passes 2, 4, 6 and so on. Passes count for that track's clip, not the song bar. Without SEL, turn SELECT for chance instead. Conditions use one of the pattern's shared locks; ALWAYS gives it back.</p>
+<h2 id="part-tools">Rotate a loop or transpose a synth part</h2>
+<p>On <strong>STEPS</strong> with no step held, hold <strong>SEL</strong> and press <strong>OCT−</strong> or <strong>OCT+</strong> to rotate the current drum or synth loop one step earlier or later. The active loop wraps at its own length. Accents, substeps and locks move with their steps; steps beyond LENGTH stay put. Bear in mind that on DRUMS this moves the entire part, not just the selected pad. Undo the edit with <strong>EDIT + OCT−</strong>.</p>
+<p>On a synth's <strong>STEPS</strong> page, turn <strong>SELECT</strong> to <strong>PART TOOLS</strong>. <strong>K1 TRANSPOSE</strong> moves all notes in the active loop by semitones, keeping the chords together; it stops at the note-range limits. The signed semitone readout (for example, <strong>+7 ST</strong>) shows how far you have moved this part since opening PART TOOLS; leaving the page or changing parts resets the readout without changing the notes. <strong>K2 SHIFT</strong> rotates the active loop. A continuous knob turn makes one undo edit.</p>
+
 <h2 id="erase">Erase steps, parts and whole patterns</h2>
 <p><strong>REC + GLO</strong> erases one track's part at once. There's no single button for a whole pattern. These are the fastest ways to erase, from one step up to a whole pattern. All of them can be undone with <strong>EDIT + OCT−</strong>.</p>
 <table>
@@ -64,7 +70,7 @@
 <p>If every one of the 16 patterns has something in it, there's no empty pattern to copy. Empty one first with the step and ACID methods above. The format 14 build keeps up to five pattern edits (one on the FM-1 while Bluetooth audio is active): steps, accents, locks, chance, pad mutes, lengths, rates, recordings, ACID lines and pattern copies. Each undo puts one whole pattern back as it was. It doesn't undo sound, mixer or effect changes; use <strong>SAVE + OCT−</strong> to reload the selected track's saved sound.</p>
 
 <h2 id="acid-generator">Write and edit an acid line</h2>
-<p>On T2–T4, cycle <strong>SEQ</strong> until <strong>ACID</strong>. This generator writes into the current part. It works with MONO, POLY or SAMPLER; it isn't a separate track. Copy the pattern first if it contains notes you want to keep.</p>
+<p>On T2–T4, cycle <strong>SEQ</strong> until <strong>ACID</strong>. This generator writes into the current part. It works with MONO or POLY; it isn't a separate track. Copy the pattern first if it contains notes you want to keep.</p>
 <table>
 <caption>ACID page controls</caption>
 <thead><tr><th scope="col">Page</th><th scope="col">K1</th><th scope="col">K2</th><th scope="col">K3</th><th scope="col">K4</th></tr></thead>

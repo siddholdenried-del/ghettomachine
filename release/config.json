@@ -125,7 +125,7 @@
       "path": "guide/recording/index.html"
     },
     {
-      "literal": "Genre drum kits, three synth or sampler tracks, and a 128-step sequencer.",
+      "literal": "BongDrums, three original BongSynth tracks, and a 128-step sequencer.",
       "path": "index.html"
     },
     {
@@ -133,7 +133,7 @@
       "path": "guide/index.html"
     },
     {
-      "literal": "Phaser, Trem / Pan, Chorus, Flanger, Comb, Env Filter, Freq Shift, Micro Pitch, Resonator or OFF.",
+      "literal": "This build has no dedicated synth insert or Color bus.",
       "path": "guide/sounds/index.html"
     },
     {
@@ -175,6 +175,22 @@
     {
       "literal": "Browser timings don't predict FM-1 load.",
       "path": "guide/setup/index.html"
+    },
+    {
+      "path": "guide/beats/index.html",
+      "literal": "<strong>FIRST PASS</strong>"
+    },
+    {
+      "path": "guide/beats/index.html",
+      "literal": "<strong>K1 TRANSPOSE</strong>"
+    },
+    {
+      "path": "guide/performance/index.html",
+      "literal": "<strong>Program Change 0\u201315 on MIDI channel 16</strong>"
+    },
+    {
+      "path": "guide/sounds/index.html",
+      "literal": "An idle MONO track does not set aside a voice:"
     }
   ],
   "manifest_path": "release.json",

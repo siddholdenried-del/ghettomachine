@@ -13,7 +13,7 @@
 <tr><th scope="row">ARP</th><td>Not on DRUMS (the screen says ARP ON T2-T4).</td><td>ARP (mode, rate, octaves, gate), ARP 2 (latch, chord, inversion), then KEYS.</td></tr>
 <tr><th scope="row">FX</th><td colspan="2">REVERB, DELAY, DELAY 2, FILTER, then the track's own page (STEPS or KEYS).</td></tr>
 <tr><th scope="row">GLO</th><td colspan="2">Mixer LEVEL, PAN, REVERB, DELAY, then the master bus CHAIN, EQ, EQ 2, COMP, COMP 2, TAPE, STEREO, LIMIT, then the track's own page. SELECT moves along all 12 as one row. SEL + GLO jumps to CHAIN.</td></tr>
-<tr><th scope="row">HOME</th><td colspan="2">PATTERNS (the scene grid), QUICK MIXER, SONG, SETUP, then the track's own page. From any page, HOME goes to PATTERNS.</td></tr>
+<tr><th scope="row">HOME</th><td colspan="2">Toggles PATTERNS and QUICK MIXER. SEQ + GLO opens SONG; GLO + HOME opens SETUP.</td></tr>
 </tbody></table>
 <p>Changing between DRUMS and an instrument track jumps to the new track's own page (STEPS or KEYS), except on EDIT, LFO, HOME, SONG, SETUP, the mixer, FX and the master bus, which stay where they are. Between T2, T3 and T4 the page stays.</p>
 
@@ -103,17 +103,8 @@
 </tbody></table>
 <p>Times are 1 ms at 0, 11 ms at 16, 81 ms at 32, 271 ms at 48, 641 ms at 64, 1.3 s at 80, 2.2 s at 96, 3.4 s at 112 and 5.0 s at 127. CUTOFF is 30 Hz at 0, 216 Hz at 40, 580 Hz at 60, 1.6 kHz at 80, 4.2 kHz at 100 and 15.7 kHz at 127. LEGATO ON glides whenever a MONO voice is still sounding; SLIDE glides only into tied notes, as a 303 does. GLIDE at OFF uses 58 ms for slides.</p>
 
-<h2 id="sampler">SAMPLER pages</h2>
-<table>
-<caption>EDIT pages when TYPE is SAMPLER</caption>
-<thead><tr><th scope="col">Page</th><th scope="col">K1</th><th scope="col">K2</th><th scope="col">K3</th><th scope="col">K4</th></tr></thead>
-<tbody>
-<tr><th scope="row">VOICE</th><td>TYPE</td><td>LEVEL</td><td>VOICES 1–8</td><td>GLIDE</td></tr>
-<tr><th scope="row">SAMPLE</th><td>START</td><td>END</td><td>LOOP: OFF, ON</td><td>LOOP START</td></tr>
-<tr><th scope="row">PITCH</th><td>ROOT: the note that plays the sample at its own pitch (C4 at first)</td><td>TUNE: −50 to +50 cents</td><td>DRIVE</td><td>RECORD AT: 44 KHZ or 22 KHZ, for the next recording</td></tr>
-<tr><th scope="row">FILTER, MORE, SHAPER, MACRO</th><td colspan="4">As for MONO and POLY.</td></tr>
-</tbody></table>
-<p>START, END and LOOP START move 0.5% of the sample a click and show as a time into the sample. A loop plays from LOOP START to END; LOOP START snaps to the nearest rising zero crossing so the loop doesn't click. A new recording resets START, END and LOOP START to the whole sample. The ENV, LFO, ARP and matrix pages work on a SAMPLER as on a synth; LFO 1's DEST START moves where each note starts.</p>
+<h2 id="sampler">Sampling</h2>
+<p>The current build has no internal sampler. See <a href="/guide/recording/#usb-stems">recording over USB</a> instead.</p>
 
 <h2 id="lfo-arp">LFO and ARP pages</h2>
 <p>LFO 1, LFO 1 MORE, LFO 2 and MATRIX are covered knob by knob in <a href="/guide/modulation/">Modulation in depth</a>.</p>
@@ -182,7 +173,7 @@
 <tr><th scope="row">HOME, a scene's white key held</th><td>FOLLOW: OFF, NEXT, PREV, FIRST, RANDOM</td><td>BARS: 1–16</td><td>—</td><td>—</td></tr>
 <tr><th scope="row">SONG</th><td>PATTERN: P01–P16 for the cursor's entry</td><td>BARS: 1–16</td><td>LAUNCH: BAR, BEAT, NOW (for scenes and clips everywhere)</td><td>SONG: OFF, ON</td></tr>
 <tr><th scope="row">SETUP</th><td>MIDI CLOCK: OFF, SEND, FOLLOW</td><td>SOUNDS: SHARED, OWN</td><td>—</td><td>—</td></tr>
-<tr><th scope="row">SETUP, SELECT turned</th><td colspan="4">The CPU view: each stage of the sound (DRUMS, SYNTH, INSERT+COLOR, REV+DLY CORE2, MASTER CORE2, OTHER) and the TOTAL as a share of the time a block has, live: the bar the average, a tick its worst block lately; PEAK: the total's worst block; LATE: blocks that weren't ready in time. CORE2: on the second core, beside the first. A notch under DRUMS and SYNTH: their budgets (20% and 30%; the effects' is 25% for inserts, Color, reverb and delay together; over 90% of a block in all, a guard cuts the drums' ringing tails and two voices at once). A number in red: that section just gave something up to stay in budget (a voice, a drum tail, a Color strip or an insert). The knobs stay MIDI CLOCK and SOUNDS.</td></tr>
+<tr><th scope="row">SETUP, SELECT turned</th><td colspan="4">The CPU view: each stage of the sound (DRUMS, SYNTH, DRUM BUS, VERB+DLY CORE2, MASTER CORE2, OTHER) and the TOTAL as a share of the time a block has, live: the bar the average, a tick its worst block lately; PEAK: the total's worst block; LATE: blocks that weren't ready in time. CORE2: on the second core, beside the first. A notch under DRUMS and SYNTH: their budgets (20% and 30%; the effects' is 25% for inserts, Color, reverb and delay together; over 90% of a block in all, a guard cuts the drums' ringing tails and two voices at once). A number in red: that section just gave something up to stay in budget (a voice, a drum tail, a Color strip or an insert). The knobs stay MIDI CLOCK and SOUNDS.</td></tr>
 <tr><th scope="row">REC held</th><td>CLICK: OFF, ON, REC</td><td>COUNT-IN: OFF, 1 BAR, 2 BARS</td><td>QUANTIZE: every step, 2 steps or 4 steps, named for the part's RATE (1/16, 1/8, 1/4 at 1/16)</td><td>LEVEL: 1–15 (10)</td></tr>
 </tbody></table>
 <p>On HOME, white keys are lit for the scene playing, blink for one queued, are dim when the pattern has notes and dark when it's empty. With a track key held, they show that track's clips instead. On SONG the cursor's pattern is lit and the song's other patterns are dim. SELECT on SONG moves the cursor, including one place past the end, where a white key adds an entry.</p>
@@ -230,7 +221,6 @@
 <tr><th scope="row">User presets</th><td>16 synth sounds</td></tr>
 <tr><th scope="row">Tempo and swing</th><td>60–240 BPM; 50–75%</td></tr>
 <tr><th scope="row">Arpeggiator</th><td>16 notes</td></tr>
-<tr><th scope="row">Sampling</th><td>One sample per instrument track. A recording lasts up to 2 s at 44.1 kHz or 4 s at 22.05 kHz, and starts at the first sound above −40 dB. The sample bank holds about 3.3 s at 44.1 kHz in total, shared by T2–T4.</td></tr>
 <tr><th scope="row">USB audio</th><td>10 inputs (master, then four stereo stems) and 2 outputs, 44.1 kHz, 16-bit</td></tr>
 </tbody></table>
 
@@ -241,7 +231,7 @@
 <tbody>
 <tr><th scope="row">STEP PAST THE END</th><td>That step is beyond the part's LENGTH. Raise K1 LENGTH first.</td></tr>
 <tr><th scope="row">NO LOCK LEFT</th><td>The pattern’s shared lock pool or the part’s limit is full. Clear locks with a held step + OCT−.</td></tr>
-<tr><th scope="row">NOT LOCKABLE</th><td>That knob can't be locked to a step (TYPE, LEVEL, VOICES, LEGATO, matrix SOURCE and DEST, the sampler's own knobs, the drum KIT page, Sound switches).</td></tr>
+<tr><th scope="row">NOT LOCKABLE</th><td>That knob can't be locked to a step (TYPE, LEVEL, VOICES, LEGATO, matrix SOURCE and DEST, the drum KIT page, Sound switches).</td></tr>
 <tr><th scope="row">LOCKS CLEARED / NO LOCKS / CHANCE 100%</th><td>A held step + OCT− cleared its locks, or it had none.</td></tr>
 <tr><th scope="row">SAVE WHEN STOPPED</th><td>SAVE while playing: the project saves when you stop.</td></tr>
 <tr><th scope="row">SAVED / SAVE FAILED</th><td>The project save finished, or the flash write failed.</td></tr>
@@ -250,11 +240,9 @@
 <tr><th scope="row">COPIED TO n</th><td>SAVE + white key copied the current pattern to pattern n.</td></tr>
 <tr><th scope="row">RELOAD NOTHING SAVED / RELOADED</th><td>SAVE + OCT−: there's no saved project yet, or the sound was reloaded.</td></tr>
 <tr><th scope="row">UNDO NOTHING / REDO NOTHING</th><td>No more pattern edits to undo or redo.</td></tr>
-<tr><th scope="row">NO SAMPLE: HOLD REC, PRESS SEL</th><td>The track is SAMPLER but has no sample yet.</td></tr>
 <tr><th scope="row">SAMPLING ON A SAMPLER TRACK</th><td>REC + SEL needs T2–T4 with TYPE SAMPLER.</td></tr>
 <tr><th scope="row">SAMPLING PLAY A SOUND / CANCELLED</th><td>Armed and waiting for sound above −40 dB; SEL before any sound cancels.</td></tr>
 <tr><th scope="row">SAMPLED / SAMPLE STORED / STORED, CUT</th><td>Recorded (with its length), stored, or stored shortened because the bank was nearly full.</td></tr>
-<tr><th scope="row">BANK FULL NOT KEPT / STORE FAILED</th><td>No room in the sample bank, or the flash write failed; the track keeps its old sample.</td></tr>
 <tr><th scope="row">STOP FIRST TO KEEP THE LAST ONE</th><td>Another track's recording from this run is waiting to be stored; stop first.</td></tr>
 <tr><th scope="row">NOT WHILE SAMPLING</th><td>STUTTER and TAPE STOP need the delay memory the recording is using.</td></tr>
 <tr><th scope="row">TAP AGAIN / TOO FAR APART</th><td>Tap tempo needs two or more taps between 0.25 and 1 s apart.</td></tr>

@@ -243,7 +243,7 @@ LANDING = """<div class="hero gm-home">
     <div class="gm-hero-copy">
       <div class="top"><span class="label">Custom firmware for the M-VAVE FM-1</span><span class="ver">RELEASE_VERSION_LABEL</span></div>
       <h1><span class="logo">GhettoMachine</span></h1>
-      <p class="sub">Four-track groovebox firmware. Genre drum kits, three synth or sampler tracks, and a 128-step sequencer.</p>
+      <p class="sub">Four-track groovebox firmware. BongDrums, three original BongSynth tracks, and a 128-step sequencer.</p>
     </div>
     <img class="gm-four-registers" src="/bongcult-frame/windchest/four-registers.webp"
       srcset="/bongcult-frame/windchest/four-registers-540.webp 540w, /bongcult-frame/windchest/four-registers.webp 1080w"

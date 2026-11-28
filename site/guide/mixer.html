@@ -15,9 +15,9 @@
 <tr><th scope="row">DELAY</th><td>Send level by track.</td><td>The drum send feeds the shared delay from the drum track. Check that both the send and the effect's LEVEL give you enough signal.</td></tr>
 </tbody></table>
 
-<h2 id="track-color">Color one track</h2>
-<p>Pick T2, T3 or T4, then tap FX through Filter to that track’s <strong>COLOR</strong> page. K1 AMOUNT blends the processing; K4 enables or bypasses it. Turn SELECT right for WEAR, WOW, DIGITAL and DROPOUT; turn left to return. ALGORITHM changes tracks without closing Color. Color runs after any instrument insert and before shared sends and the selected track’s USB stem. Other tracks’ stems and the master processing controls are unchanged. Muting clears that track’s Color history; shared tails can still ring. Color, and a track’s insert, sleep once silence has passed through them for about 0.1 s, so a quiet track costs no processor time; its next sound wakes them at once.</p>
-<p>The drum track uses its own <strong>DRUM BUS</strong> instead of Color: SAT, COMP, TRANS and LIMIT.</p>
+<h2 id="track-color">Shape the drums before the shared sends</h2>
+<p>On DRUMS, hold <strong>SEL</strong> and press <strong>FX</strong> to open <strong>BongDrums Bus</strong>: SAT, COMP, TRANS and LIMIT. It processes the drum track before shared sends and the selected track’s USB stem. The synths feed the mixer directly, with no separate Color or insert bus.</p>
+
 <h2 id="send-effects">FX returns and whole-mix DJ filter</h2>
 <table>
 <caption>Press FX again or turn SELECT for the next page</caption>
@@ -28,7 +28,7 @@
 <tr><th scope="row">DELAY 2</th><td>Digital or tape, WEAR, ping-pong width, LOW CUT.</td><td>Keep the feedback modest while finding a tape tone.</td></tr>
 <tr><th scope="row">FILTER</th><td>DJ filtering and resonance.</td><td>Left is low-pass, right high-pass. Return to center for an unfiltered mix.</td></tr>
 </tbody></table>
-<p>When delay disappears during sampling, Stutter or Tape Stop, that is shared memory in use, not a changed send or broken preset.</p>
+<p>When delay disappears during Stutter or Tape Stop, that is shared memory in use, not a changed send or broken preset.</p>
 
 <h2 id="master-chain">Read and adjust the master bus</h2>
 <p>Hold <strong>SEL</strong> and press <strong>GLO</strong> to jump to CHAIN. GLO advances its pages; SELECT can also move back into the four mixer pages. Signal order: <strong>EQ → COMP → DJ filter → TAPE → STEREO → GAIN → LIMITER → MASTER</strong>.</p>
@@ -44,4 +44,4 @@
 <tr><th scope="row">LIMIT</th><td>GAIN, CEILING, RELEASE, limiter ON/OFF. Turning it off does not stop a hot mix from clipping.</td></tr>
 </tbody></table>
 <p><strong>How to compare:</strong> loop a representative bar. Check input/output peaks and compressor/limiter reduction on CHAIN. The LUFS display shows short-term (3 seconds) and momentary (0.4 seconds) loudness. Try CLEAN against BYPASS first so loudness doesn't decide for you. If the limiter is constantly taking a large bite, remove GAIN or rebalance the tracks. The example-groove readings in the source manual aren't targets for every song.</p>
-<p>Track inserts are separate from the shared master. For instrument effects, use <a href="/guide/sounds/#track-inserts">SEL + FX on T2–T4</a>. This preview does not add per-track EQ/compression or multiband mastering. To hear the bus more loudly while preserving its behavior, raise MASTER; to drive the chain harder or change loudness, use GAIN and listen to the reduction.</p>
+<p>The four tracks and both shared effect returns feed BongMaster. This preview does not add per-track EQ/compression or multiband mastering. To hear the bus more loudly while preserving its behavior, raise MASTER; to drive the chain harder or change loudness, use GAIN and listen to the reduction.</p>

@@ -17,6 +17,9 @@
 </tbody></table>
 <p>Set quantized launching in <strong>SONG → K3 LAUNCH</strong>: BAR (default), BEAT, or NOW. BEAT gives a quicker change and NOW is immediate. When clips are mixed from different patterns, STEPS and EDIT go to <em>that track's current clip</em>. The top pattern number only shows the last scene picked. Check the row on HOME before an edit.</p>
 
+<h2 id="midi-patterns">Launch a whole pattern over MIDI</h2>
+<p>Send <strong>Program Change 0–15 on MIDI channel 16</strong> to select patterns 1–16 on all four tracks. When playing, the pattern switches at the <strong>next bar</strong> regardless of the panel's LAUNCH setting. When stopped it selects immediately. A running SONG keeps control; other MIDI channels and program values outside 0–15 do not launch a pattern. In a controller that displays programs as 1–128, choose its displayed programs 1–16.</p>
+
 <h2 id="perform-keys">Play an effect without writing it into the loop</h2>
 <p>On HOME, hold a black perform key. It acts while held, and the normal mix returns on release. Turn K1 while holding an effect to adjust its setting where shown.</p>
 <table>
@@ -32,10 +35,10 @@
 <tr><th scope="row">Black 11 · CRUSH</th><td>Reduces resolution and sample rate on the mix.</td><td>Amount.</td></tr>
 <tr><th scope="row">Hold OCT+ · TAPE STOP</th><td>Slows the output toward a stop.</td><td>None.</td></tr>
 </tbody></table>
-<p>Stutter and Tape Stop borrow the delay's memory, so expect the delay tail to disappear while they're held. Those effects are unavailable while sampling. In the browser a latched key stays on until you release the latch; a normal press is better for a quick throw.</p>
+<p>Stutter and Tape Stop borrow the delay's memory, so expect the delay tail to disappear while they're held. In the browser a latched key stays on until you release the latch; a normal press is better for a quick throw.</p>
 
-<p>Press HOME on PATTERNS for the <a href="/guide/mixer/#quick-mixer">Quick Mixer</a>. Black keys 1–4 select a track there instead of muting it. Press HOME again for SONG.</p>
+<p>Press HOME on PATTERNS for the <a href="/guide/mixer/#quick-mixer">Quick Mixer</a>. Black keys 1–4 select a track there instead of muting it. Press HOME again to return to PATTERNS.</p>
 <h2 id="song-and-follow">Build a set with SONG or follow actions</h2>
-<p><strong>For a fixed arrangement:</strong> press HOME again from the scene grid to get SONG. Use up to 32 entries, each 1–16 bars. SELECT moves the cursor; white pattern keys set the cursor's scene and advance, adding an entry at the end. K1 changes the entry's pattern, K2 its bars, K3 launch timing, K4 turns SONG on or off. OCT+ copies an entry, OCT− deletes it. PLAY starts at the cursor on SONG, otherwise from the beginning. The arrangement loops.</p>
+<p><strong>For a fixed arrangement:</strong> hold <strong>SEQ</strong> and press <strong>GLO</strong> (either key first) to open SONG. Repeat the chord to return to PATTERNS. Use up to 32 entries, each 1–16 bars. SELECT moves the cursor; white pattern keys set the cursor's scene and advance, adding an entry at the end. K1 changes the entry's pattern, K2 its bars, K3 launch timing, K4 turns SONG on or off. OCT+ copies an entry, OCT− deletes it. PLAY starts at the cursor on SONG, otherwise from the beginning. The arrangement loops.</p>
 <p><strong>For patterns that advance themselves:</strong> on HOME hold your scene's white key and use <strong>K1</strong> for NEXT, PREV, FIRST or RANDOM and <strong>K2</strong> for how many bars (1–16). Try pattern 1 NEXT after 4 bars and pattern 2 FIRST after 4. Manually launching a scene restarts its clock. SONG takes precedence when enabled.</p>
 <p>To make two scenes with different kits or synths, select <strong>SETUP → SOUNDS → OWN</strong>. Use <strong>SETUP → MIX → OWN</strong> separately if you also want the mix to change with the pattern. See <a href="/guide/setup/#midi-and-sounds">Setup</a>.</p>
