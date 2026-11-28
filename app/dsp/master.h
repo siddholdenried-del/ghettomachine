@@ -1,56 +1,37 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* From X0X v1.2.2 (Charles Vestal, GPL-3.0). GhettoMachine's changes: the limiter's GAIN, CEILING and RELEASE
- * (MST_LGAIN..), a bypass (byp), its reduction for the screen (lgr_view), and master_process_st in two halves
- * (master_pre_st, master_post_st) so the master bus's own stages (mbus.c) go between them. */
-/* X0X master section, after the send FX: compressor (with kick-keyed PUMP), resonant
- * filter, volume, limiter. See master.c. */
+/* Original BongMaster linked dynamics and DJ filter. The pot ABI and order
+ * are shared with project saves and the GhettoMachine front panel. */
 #pragma once
 #include <stdint.h>
-#include "x0x_param.h"
+#include "bong_param.h"
 
 enum {
     MST_THRESH, MST_RATIO, MST_ATTACK, MST_RELEASE,     /* page COMP */
     MST_MAKEUP, MST_MIX, MST_PUMP, MST_PUMPSRC,         /* page COMP 2 */
     MST_MODE, MST_CUTOFF, MST_RESO, MST_LIMIT,          /* page FILTER (+ the limiter switch) */
-    MST_COMP1, MST_DJF,                                 /* X0X: one-knob COMP and FILTER (set the pots above) */
+    MST_COMP1, MST_DJF,                                 /* COMP and FILTER macro controls */
     MST_LGAIN, MST_CEIL, MST_LREL,                      /* GhettoMachine: the limiter's GAIN in, CEILING out, RELEASE */
     MST_NPARAMS
 };
 enum { PUMP_909, PUMP_808, PUMP_BOTH };
 
+enum { MST_LA=64 };
+typedef struct { float b0, b1, b2, a1, a2; } master_filter_coef_t;
+typedef struct { float x1, x2, y1, y2; } master_filter_lane_t;
 typedef struct {
     uint8_t pot[MST_NPARAMS];
-    /* compressor */
-    float thr_db, slope, knee;        /* static curve: slope = 1 - 1/ratio; knee width, dB */
-    float a_att, a_rel;               /* one-pole coefficients of the gain-reduction smoother */
-    float makeup, mix;                /* linear makeup gain, wet share */
-    float gr;                         /* smoothed gain reduction, dB (>= 0) */
-    float ms, a_det;                  /* the level it reads: mean square over ~8 ms (not each sample) */
-    float want;                       /* the static curve's reduction, dB: read every MST_CR samples */
-    float g_lin, g_step;              /* makeup x the reduction, linear: set every MST_CR samples, ramped */
-    uint8_t cr;                       /* samples to the next control-rate update */
-#define MST_CR 4
-    float pump_db, pump, pump_tgt;    /* PUMP depth; its envelope (dB) and the target it rises to */
-    float a_pump;                     /* PUMP rise: MASTER_PUMP_RISE_MS */
-    uint8_t comp_on;                  /* ratio > 1:1 or PUMP: else bypassed, sample for sample */
-    float gr_view;                    /* gain reduction for the screen, dB, peak-held */
-    /* filter */
-    float g, g_t, k;
-    float a1;                         /* 1 / (1 + g (g + k)): recomputed only while g moves */
-    float ic1, ic2;
-    float ic1r, ic2r;                 /* X0X stereo: the right side's filter state */
-    float vol_cur;                    /* X0X: master_process_st's volume, gliding to the knob (< 0: unset) */
-    /* limiter: looks MST_LA samples ahead, so it can lower the gain before a peak arrives */
-#define MST_LA 64
-    float env, gain, inv_env;         /* inv_env = 1 / env, kept up as env moves (no divide a sample) */
+    uint8_t comp_on, byp, packet, ramp_left, pump_left;
+    float threshold, ratio_loss, ca, cr, makeup, blend, amount;
+    float peak, knee_env, gr, gr_view;
+    float pump, pump_start, pump_goal;
+    float linear, step;
+    master_filter_coef_t filt, goal;
+    master_filter_lane_t left, right;
+    float vol_cur, lg_cur, lgain, ceil_c, release;
+    float low_gain, gain;
+    int hold, la_pos;
     float la[MST_LA], la_r[MST_LA];
-    int la_pos, hold;
-    /* GhettoMachine: GAIN (linear, into the limiter with the volume); CEILING c: the gain aims at lim_thr (c - 0.5 dB), a
-     * soft knee from knee_k (c - 0.3 dB) rounds what gets past toward c; RELEASE: env's fall a sample, and 1 / it */
-    float lgain, ceil_c, lim_thr, knee_k, env_dec, inv_dec;
-    float lg_cur;                     /* GAIN as it glides (< 0: unset) */
-    float lgr_view;                   /* the limiter's reduction for the screen, dB, peak-held */
-    uint8_t byp;                      /* the chain bypassed: no compressor, GAIN at 0 dB (the limiter stays) */
+    float lgr_view;
 } master_t;
 
 /* the one-knob macros' pots: COMP 0 = off .. 127 (THRESH, RATIO, MAKEUP); FILTER 64 = off, under it a
@@ -61,16 +42,16 @@ void master_djf_pots(int v, uint8_t *mode, uint8_t *cutoff);
 
 void master_init(master_t *m);
 int master_nparams(void);
-const x0x_param_t *master_param(int i);
+const bong_param_t *master_param(int i);
 void master_set(master_t *m, int i, int value);
 int master_get(const master_t *m, int i);
 /* a kick was triggered (kit 0 = 909, 1 = 808; vel 0..1): the PUMP's key */
 void master_key(master_t *m, int kit, float vel);
 /* in place, mono: compressor, filter, volume (0..1+), limiter */
 void master_process(master_t *m, float *x, int n, float volume);
-/* X0X stereo: the compressor reads both sides' power, the limiter the louder side, and each moves
- * both together; the filter runs on each. It is master_pre_st, master_post_st, then master_volume_st (GhettoMachine: the
- * volume last, after the limiter, where X0X had it before) */
+/* Link the two dynamics detectors across L/R; run a separate filter on each channel.
+ * Hook order is pre, then post, then master volume. Global bypass leaves the optional
+ * safety limiter enabled but removes its make-up gain. */
 void master_process_st(master_t *m, float *l, float *r, int n, float volume);
 void master_pre_st(master_t *m, float *l, float *r, int n);                  /* the compressor, the filter */
 void master_post_st(master_t *m, float *l, float *r, int n);                 /* GAIN, the limiter */

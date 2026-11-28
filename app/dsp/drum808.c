@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* The original hardware kit does not link the reference voices or their assets. */
+#ifdef PLAT_HOST
 /* The metal bank's kept step, its edge-free samples and bank_block: after Optimist (github.com/w0ts/optimist
  * e96d27bc, 9f71feec, GPL-3.0-only), cheaper per-sample code, the same samples (the comments marked Optimist). */
 /* X0X 808 drum part: a C99 / float / no-libm port of 8W8 (see drum808.h).
@@ -2070,3 +2072,5 @@ void drum808_render_st(drum808_t *d, float *dry_l, float *dry_r, float *rev, flo
     d8_render(d, dry_l, rev, dly, n);
     d8_dry_r = 0;
 }
+
+#endif /* PLAT_HOST reference engine */

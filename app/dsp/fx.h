@@ -9,11 +9,11 @@
  *   look-ahead limiter under its CEILING with a soft knee (master.c); last the MASTER volume, so the knob sets how loud
  *   you hear it and never what the chain does. Chain presets set the bus's knobs at once; BYPASS takes the chain out
  *   (the limiter stays, at 0 dB GAIN) to compare.
- * Its own unit (fm1.toml o2): X0X's fastmath.h never meets the platform's headers.
+ * The effects host compiles separately from platform headers (fm1.toml o2).
  * Threading: fx_set runs between render blocks (the main loop inside plat_lock()); the rest in the audio interrupt. */
 #pragma once
 #include <stdint.h>
-#include "x0x_param.h"
+#include "bong_param.h"
 
 /* the knobs the FX pages show: REVERB, DELAY, DELAY 2, COMP, COMP 2 (and the reduction), MASTER */
 enum {
@@ -45,7 +45,7 @@ enum {
 #define FX_BUS_TRIM 0.2f
 
 void fx_init(int16_t *dly_line, int dly_len);
-const x0x_param_t *fx_param(int i);       /* its range, default and value names (X0X's) */
+const bong_param_t *fx_param(int i);       /* its range, default and value names */
 int fx_get(int i);
 void fx_format(int i, char *buf);         /* the master bus's knobs in their units ("-12dB", "2:1", "10ms"); 16 bytes;
                                            * "" for the sends' (their values or names as they are) */

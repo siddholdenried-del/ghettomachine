@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* GhettoMachine's master bus: the mastering stages around X0X's compressor and limiter (fx.c puts them in order):
+/* GhettoMachine's master bus: the EQ, tape, stereo and metering stages around BongMaster's dynamics (fx.c puts them in order):
  *
  *   EQ      a low cut (12 dB/oct), a low shelf, a mid bell and a high shelf: RBJ biquads, transposed direct form II,
  *           before the compressor. A band at 0 dB (the cut at OFF) is skipped, sample for sample.
@@ -9,12 +9,12 @@
  *   meters  short-term loudness (ITU-R BS.1770 K-weighting, 3 s, LUFS; momentary 400 ms) and the correlation of the
  *           two sides, on the output: only while the screen shows them (mbus_meter_on).
  *
- * Its own unit (fm1.toml o2): X0X's fastmath.h never meets the platform's headers.
+ * The DSP is compiled separately from platform headers (fm1.toml o2).
  * Threading: mbus_set runs between render blocks (the main loop inside plat_lock()); the processing in the audio
  * interrupt; mbus_eq_db, mbus_lufs and mbus_corr read from the main loop. */
 #pragma once
 #include <stdint.h>
-#include "x0x_param.h"
+#include "bong_param.h"
 
 enum {
     MB_EQ_LOW, MB_EQ_MID, MB_EQ_HIGH, MB_EQ_CUT,          /* page EQ: the gains (0.5 dB steps, 24 = 0 dB), the low cut */
@@ -57,7 +57,7 @@ typedef struct {
 
 void mbus_init(mbus_t *m);
 int mbus_nparams(void);
-const x0x_param_t *mbus_param(int i);
+const bong_param_t *mbus_param(int i);
 void mbus_set(mbus_t *m, int i, int v);
 int mbus_get(const mbus_t *m, int i);
 void mbus_format(const mbus_t *m, int i, char *buf);   /* in its unit ("+3.0dB", "120Hz", "1.2k", "140%"); 16 bytes */

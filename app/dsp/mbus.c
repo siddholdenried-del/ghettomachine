@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* GhettoMachine's master bus stages (see mbus.h). */
-#define FM_ALWAYS_INLINE                  /* (code in RAM here: fastmath.h, gm_ram.h) */
 #include "mbus.h"
-#include "fastmath.h"
+#include "mbus_math.h"
 #include "gm_ram.h"
 
 #define FS 44100.0f
@@ -19,7 +18,7 @@ static const float HF_HZ[] = {2000.0f, 3000.0f, 4000.0f, 5000.0f, 6000.0f, 8000.
 static const char *const BASS_N[] = {"OFF", "60Hz", "80Hz", "100Hz", "120Hz", "150Hz", "200Hz"};
 static const float BASS_HZ[] = {0.0f, 60.0f, 80.0f, 100.0f, 120.0f, 150.0f, 200.0f};
 
-static const x0x_param_t MB_P[MB_NPARAMS] = {
+static const bong_param_t MB_P[MB_NPARAMS] = {
     {"LOW", 48, 24, 0},                   /* -12 .. +12 dB, 0.5 dB a step */
     {"MID", 48, 24, 0},
     {"HIGH", 48, 24, 0},
@@ -38,13 +37,13 @@ static const x0x_param_t MB_P[MB_NPARAMS] = {
 };
 
 int mbus_nparams(void) { return MB_NPARAMS; }
-const x0x_param_t *mbus_param(int i) { return (i >= 0 && i < MB_NPARAMS) ? &MB_P[i] : 0; }
+const bong_param_t *mbus_param(int i) { return (i >= 0 && i < MB_NPARAMS) ? &MB_P[i] : 0; }
 int mbus_get(const mbus_t *m, int i) { return (i >= 0 && i < MB_NPARAMS) ? m->pot[i] : 0; }
 
 static float gain_db(int p) { return (float)(p - 24) * 0.5f; }
-static float mid_hz(int p) { return 150.0f * fm_exp2f((float)p * (5.737f / 127.0f)); }
+static float mid_hz(int p) { return 150.0f * bm_exp2((float)p * (5.737f / 127.0f)); }
 static float drive_db(int p) { return (float)p * (12.0f / 127.0f); }
-static float tone_hz(int p) { return 3000.0f * fm_exp2f((float)p * (2.737f / 127.0f)); }
+static float tone_hz(int p) { return 3000.0f * bm_exp2((float)p * (2.737f / 127.0f)); }
 
 /* ---- biquads (RBJ's cookbook), transposed direct form II */
 static void bq_put(mb_bq_t *q, float b0, float b1, float b2, float a0, float a1, float a2)
@@ -61,14 +60,14 @@ static void bq_clear(mb_bq_t *q) { q->z1[0] = q->z1[1] = q->z2[0] = q->z2[1] = 0
 
 static void bq_highpass(mb_bq_t *q, float hz, float qv)
 {
-    float w = FM_TWO_PI * hz / FS, cs = fm_cosf(w), al = fm_sinf(w) / (2.0f * qv);
+    float w = BM_TAU * hz / FS, cs = bm_cos(w), al = bm_sin(w) / (2.0f * qv);
     bq_put(q, 0.5f * (1.0f + cs), -(1.0f + cs), 0.5f * (1.0f + cs), 1.0f + al, -2.0f * cs, 1.0f - al);
 }
 
 static void bq_shelf(mb_bq_t *q, float hz, float db, int high)   /* slope S = 1 */
 {
-    float A = fm_db2lin(0.5f * db), w = FM_TWO_PI * hz / FS, cs = fm_cosf(w), sn = fm_sinf(w);
-    float sa = 2.0f * fm_sqrtf(A) * sn * 0.70710678f;            /* 2 sqrt(A) alpha, alpha = sin w / sqrt 2 */
+    float A = bm_gain(0.5f * db), w = BM_TAU * hz / FS, cs = bm_cos(w), sn = bm_sin(w);
+    float sa = 2.0f * bm_sqrt(A) * sn * 0.70710678f;            /* 2 sqrt(A) alpha, alpha = sin w / sqrt 2 */
     float ap = A + 1.0f, am = A - 1.0f;
     if (!high)
         bq_put(q, A * (ap - am * cs + sa), 2.0f * A * (am - ap * cs), A * (ap - am * cs - sa),
@@ -80,7 +79,7 @@ static void bq_shelf(mb_bq_t *q, float hz, float db, int high)   /* slope S = 1 
 
 static void bq_bell(mb_bq_t *q, float hz, float db, float qv)
 {
-    float A = fm_db2lin(0.5f * db), w = FM_TWO_PI * hz / FS, cs = fm_cosf(w), al = fm_sinf(w) / (2.0f * qv);
+    float A = bm_gain(0.5f * db), w = BM_TAU * hz / FS, cs = bm_cos(w), al = bm_sin(w) / (2.0f * qv);
     bq_put(q, 1.0f + al * A, -2.0f * cs, 1.0f - al * A, 1.0f + al / A, -2.0f * cs, 1.0f - al / A);
 }
 
@@ -95,8 +94,8 @@ static void bq_run(mb_bq_t *q, float *x, int n, int c)
         z2 = b2 * in - a2 * y;
         x[i] = y;
     }
-    q->z1[c] = fm_flush(z1);
-    q->z2[c] = fm_flush(z2);
+    q->z1[c] = bm_flush(z1);
+    q->z2[c] = bm_flush(z2);
 }
 
 /* one biquad over a block, both sides together: two independent recursions in one loop, so an in-order FPU works on
@@ -115,10 +114,10 @@ static void bq_run2(mb_bq_t *q, float *l, float *r, int n)
         l[i] = yl;
         r[i] = yr;
     }
-    q->z1[0] = fm_flush(zl1);
-    q->z2[0] = fm_flush(zl2);
-    q->z1[1] = fm_flush(zr1);
-    q->z2[1] = fm_flush(zr2);
+    q->z1[0] = bm_flush(zl1);
+    q->z2[0] = bm_flush(zl2);
+    q->z1[1] = bm_flush(zr1);
+    q->z2[1] = bm_flush(zr2);
 }
 
 /* |H| in dB where phi = sin^2(w / 2): RBJ's form, which keeps its accuracy at low frequencies (the cos w form cancels
@@ -128,7 +127,7 @@ static float bq_db(const mb_bq_t *q, float phi)
     float b0 = q->b0, b1 = q->b1, b2 = q->b2, a1 = q->a1, a2 = q->a2, sb = b0 + b1 + b2, sa = 1.0f + a1 + a2;
     float num = sb * sb - 4.0f * (b0 * b1 + 4.0f * b0 * b2 + b1 * b2) * phi + 16.0f * b0 * b2 * phi * phi;
     float den = sa * sa - 4.0f * (a1 + 4.0f * a2 + a1 * a2) * phi + 16.0f * a2 * phi * phi;
-    return 3.0103f * fm_log2f(fm_maxf(num, 1e-20f) / fm_maxf(den, 1e-20f));
+    return 3.0103f * bm_log2(bm_max(num, 1e-20f) / bm_max(den, 1e-20f));
 }
 
 /* ---- the stages' coefficients from the pots */
@@ -162,11 +161,11 @@ static void tape_coefs(mbus_t *m)
 {
     int c;
     uint8_t was = m->tape_on;
-    m->drive = m->pot[MB_TP_DRIVE] ? fm_db2lin(drive_db(m->pot[MB_TP_DRIVE])) : 0.0f;
+    m->drive = m->pot[MB_TP_DRIVE] ? bm_gain(drive_db(m->pot[MB_TP_DRIVE])) : 0.0f;
     m->bias = (float)m->pot[MB_TP_WARM] * (0.35f / 127.0f);
-    m->tb = fm_tanhf(m->bias);
+    m->tb = bm_tape_shape(m->bias);
     m->norm = m->drive > 0.0f ? 1.0f / (m->drive * (1.0f - m->tb * m->tb)) : 1.0f;   /* the slope at zero: 1 */
-    m->tone_a = m->pot[MB_TP_TONE] >= 127 ? 0.0f : 1.0f - fm_expf(-FM_TWO_PI * tone_hz(m->pot[MB_TP_TONE]) / FS);
+    m->tone_a = m->pot[MB_TP_TONE] >= 127 ? 0.0f : 1.0f - bm_exp(-BM_TAU * tone_hz(m->pot[MB_TP_TONE]) / FS);
     m->mix = (float)m->pot[MB_TP_MIX] * (1.0f / 127.0f);
     m->tape_on = (m->drive > 0.0f || m->tone_a > 0.0f) && m->pot[MB_TP_MIX] > 0;
     if (m->tape_on && !was)
@@ -178,7 +177,12 @@ static void stereo_coefs(mbus_t *m)
 {
     uint8_t was = m->bass_on;
     m->width = (float)m->pot[MB_ST_WIDTH] * 0.05f;
-    x0x_pan_gains(m->pot[MB_ST_BAL], &m->bal_l, &m->bal_r);
+    int pot = m->pot[MB_ST_BAL];
+    // Unity on the near side; the far side follows a quarter cycle.
+    float d = pot < 64 ? (64-pot) * (1.f/64) : (pot-64) * (1.f/63);
+    float far = d >= 1.0f ? 0.0f : bm_cos(d * (.5f*BM_PI));
+    m->bal_l = pot > 64 ? far : 1.0f;
+    m->bal_r = pot < 64 ? far : 1.0f;
     m->bass_on = m->pot[MB_ST_BASS] != 0;
     if (m->bass_on)
         bq_highpass(&m->side_hp, BASS_HZ[m->pot[MB_ST_BASS]], 0.70710678f);
@@ -190,12 +194,12 @@ static void stereo_coefs(mbus_t *m)
 /* K-weighting at 44.1 kHz from BS.1770's analog prototypes (the published coefficients are 48 kHz's) */
 static void kweight_coefs(mbus_t *m)
 {
-    float K = fm_tanf(FM_PI * 1681.974450955533f / FS), Q = 0.7071752369554196f;
-    float Vh = fm_db2lin(3.999843853973347f), Vb = fm_powf(Vh, 0.4996667741545416f);
+    float K = bm_tan(BM_PI * 1681.974450955533f / FS), Q = 0.7071752369554196f;
+    float Vh = bm_gain(3.999843853973347f), Vb = bm_exp2(bm_log2(Vh) * 0.4996667741545416f);
     float a0 = 1.0f + K / Q + K * K;
     bq_put(&m->kw[0], Vh + Vb * K / Q + K * K, 2.0f * (K * K - Vh), Vh - Vb * K / Q + K * K, a0, 2.0f * (K * K - 1.0f),
            1.0f - K / Q + K * K);
-    K = fm_tanf(FM_PI * 38.13547087602444f / FS);
+    K = bm_tan(BM_PI * 38.13547087602444f / FS);
     Q = 0.5003270373238773f;
     a0 = 1.0f + K / Q + K * K;
     bq_put(&m->kw[1], a0, -2.0f * a0, a0, a0, 2.0f * (K * K - 1.0f), 1.0f - K / Q + K * K);   /* b: 1, -2, 1 */
@@ -248,7 +252,7 @@ static void tape_run(mbus_t *m, float *x, int n, int c)
     for (i = 0; i < n; i++) {
         float in = x[i], y = in;
         if (k > 0.0f) {
-            y = (fm_tanhf(k * y + b) - tb) * nrm;
+            y = (bm_tape_shape(k * y + b) - tb) * nrm;
             if (b > 0.0f) {                       /* WARMTH's offset leaves DC: a 10 Hz trap */
                 float h = y - dx + 0.998576f * dy;
                 dx = y;
@@ -262,9 +266,9 @@ static void tape_run(mbus_t *m, float *x, int n, int c)
         }
         x[i] = in + (y - in) * mix;
     }
-    m->lp[c] = fm_flush(lp);
-    m->dc_x[c] = fm_flush(dx);
-    m->dc_y[c] = fm_flush(dy);
+    m->lp[c] = bm_flush(lp);
+    m->dc_x[c] = bm_flush(dx);
+    m->dc_y[c] = bm_flush(dy);
 }
 
 void mbus_tape_stereo(mbus_t *m, float *l, float *r, int n)
@@ -344,15 +348,15 @@ void mbus_meter(mbus_t *m, const float *l, const float *r, int n)
     }
     m->lu_acc = acc;
     m->lu_n = cnt;
-    m->c_lr = fm_flush(lr);
-    m->c_ll = fm_flush(ll);
-    m->c_rr = fm_flush(rr);
+    m->c_lr = bm_flush(lr);
+    m->c_ll = bm_flush(ll);
+    m->c_rr = bm_flush(rr);
 }
 
 /* ---- the screen's */
 float mbus_eq_db(const mbus_t *m, float hz)
 {
-    float sn = fm_sinf(FM_PI * fm_minf(hz, 21000.0f) / FS), phi = sn * sn, db = 0.0f;
+    float sn = bm_sin(BM_PI * bm_min(hz, 21000.0f) / FS), phi = sn * sn, db = 0.0f;
     int b;
     for (b = 0; b < 4; b++)
         if (m->eq_on >> b & 1u)
@@ -373,7 +377,7 @@ float mbus_lufs(const mbus_t *m, int momentary)
     s /= (float)n;
     if (s < 1e-7f)                               /* under -70 */
         return -70.0f;
-    return -0.691f + 3.0103f * fm_log2f(s);
+    return -0.691f + 3.0103f * bm_log2(s);
 }
 
 float mbus_corr(const mbus_t *m)
@@ -381,7 +385,7 @@ float mbus_corr(const mbus_t *m)
     float d = m->c_ll * m->c_rr;
     if (d < 1e-12f)
         return 1.0f;                             /* silence: nothing out of phase */
-    return fm_clampf(m->c_lr / fm_sqrtf(d), -1.0f, 1.0f);
+    return bm_limit(m->c_lr / bm_sqrt(d), -1.0f, 1.0f);
 }
 
 int mbus_active(const mbus_t *m, int stage)

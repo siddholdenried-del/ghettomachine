@@ -1,31 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* From X0X v1.2.2 (Charles Vestal, GPL-3.0); GhettoMachine's changes are in master.h's head. */
-/* X0X master: bus compressor (+ PUMP), resonant multimode filter, volume, limiter.
- *
- * Compressor: feed-forward, peak detector, gain computed in dB with a 6 dB soft knee
- * (Giannoulis / Massberg / Reiss's "smooth decoupled" design: the gain reduction itself is
- * smoothed, attack and release independent), makeup gain and a dry / wet mix for parallel
- * compression. At RATIO 1:1 with PUMP at 0 the stage is bypassed sample for sample.
- * PUMP: a 909 / 808 kick ducks the whole mix by its depth, rising in 3 ms and swelling back
- * with the release: the sidechain pump of these styles, keyed by the sequencer rather than by
- * audio, so it needs no kick on the master and has no detector lag.
- *
- * Filter: Zavalishin's TPT state-variable filter (stable at any cutoff), the coefficient
- * glides so a fast sweep does not zipper (ReBirth's PCF idea: sweep the whole mix).
- * Limiter: instant-attack peak follower, ~150 ms release, then a tanh knee above -1 dBFS. */
-#define FM_ALWAYS_INLINE                  /* (code in RAM here: fastmath.h, gm_ram.h) */
+/* Original BongMaster: independent packet-peak dynamics, bilinear biquad,
+ * scheduled kick gain, and a stereo-linked safety limiter. Parameter values
+ * and macro-pot mappings remain the firmware's saved/UI contract. */
 #include "master.h"
-#include "fastmath.h"
-#include "gm_ram.h"
+#include "master_math.h"
 
 #define FS 44100.0f
+enum { PACKET=16, PUMP_PACKETS=34 };
 
 static const char *const RATIO_N[] = {"1:1", "1.5:1", "2:1", "3:1", "4:1", "6:1", "8:1", "12:1", "20:1", "INF"};
 static const float RATIO_V[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f, 20.0f, 1e6f};
 static const char *const SRC_N[] = {"909", "808", "BOTH"};
 static const char *const MODE_N[] = {"OFF", "LP", "BP", "HP"};
 static const char *const ONOFF_N[] = {"OFF", "ON"};
-static const x0x_param_t MST_P[MST_NPARAMS] = {
+static const bong_param_t MST_P[MST_NPARAMS] = {
     {"THRESH", 127, 95, 0},           /* -48 .. 0 dB: 95 = -12 dB */
     {"RATIO", 9, 0, RATIO_N},         /* 1:1 = off */
     {"ATTACK", 127, 60, 0},           /* 0.1 .. 100 ms, exponential: 60 = ~2.6 ms */
@@ -38,99 +26,24 @@ static const x0x_param_t MST_P[MST_NPARAMS] = {
     {"CUTOFF", 127, 127, 0},
     {"RESO", 127, 20, 0},
     {"LIMIT", 1, 1, ONOFF_N},
-    {"COMP", 127, 0, 0},              /* X0X: one knob over THRESH, RATIO, MAKEUP (0 = off) */
-    {"FILTER", 127, 64, 0},           /* X0X: one knob over MODE, CUTOFF (64 = off) */
+    {"COMP", 127, 0, 0},              /* one knob over THRESH, RATIO, MAKEUP (0 = off) */
+    {"FILTER", 127, 64, 0},           /* one knob over MODE, CUTOFF (64 = off) */
     {"GAIN", 24, 0, 0},               /* GhettoMachine: 0 .. +12 dB into the limiter, 0.5 dB a step */
     {"CEILING", 60, 3, 0},            /* 0 .. -6 dB, 0.1 dB a step: 3 = -0.3 dB */
-    {"RELEASE", 127, 75, 0},          /* 10 .. 1000 ms, exponential: 75 = ~150 ms (X0X's) */
+    {"RELEASE", 127, 75, 0},          /* 10 .. 1000 ms, exponential: 75 = ~150 ms */
 };
 
 int master_nparams(void) { return MST_NPARAMS; }
-const x0x_param_t *master_param(int i) { return (i >= 0 && i < MST_NPARAMS) ? &MST_P[i] : 0; }
+const bong_param_t *master_param(int i) { return (i >= 0 && i < MST_NPARAMS) ? &MST_P[i] : 0; }
 
 static float thresh_db(int p) { return -48.0f + 48.0f * (float)p / 127.0f; }
-static float attack_ms(int p) { return 0.1f * fm_exp2f((float)p * (9.966f / 127.0f)); }     /* 0.1 .. 100 */
-static float release_ms(int p) { return 10.0f * fm_exp2f((float)p * (7.229f / 127.0f)); }   /* 10 .. 1500 */
+static float attack_ms(int p) { return 0.1f * bm_pow2((float)p * (9.966f / 127.0f)); }     /* 0.1 .. 100 */
+static float release_ms(int p) { return 10.0f * bm_pow2((float)p * (7.229f / 127.0f)); }   /* 10 .. 1500 */
 static float makeup_db(int p) { return 24.0f * (float)p / 127.0f; }
 static float pump_db(int p) { return 24.0f * (float)p / 127.0f; }
 static float lgain_db(int p) { return 0.5f * (float)p; }
 static float ceil_db(int p) { return -0.1f * (float)p; }
-static float lrel_ms(int p) { return 10.0f * fm_exp2f((float)p * (6.644f / 127.0f)); }   /* 10 .. 1000 */
-
-/* PUMP's duck rises over this: 12 ms lets the kick's attack through and then ducks. At 3 ms it
- * dropped the whole mix 4 dB inside a cycle of the bass: measured, the fast gain movement at the
- * kick was 6 dB louder than at 10 ms, and it was heard as a click on every kick. */
-#ifndef MASTER_PUMP_RISE_MS
-#define MASTER_PUMP_RISE_MS 12.0f
-#endif
-
-/* one-pole coefficient reaching 1 - 1/e of a step in t milliseconds */
-static float coef_ms(float t) { return fm_expf(-1000.0f / (t * FS)); }
-
-static void comp_coefs(master_t *m)
-{
-    float ratio = RATIO_V[m->pot[MST_RATIO] % 10];
-    m->thr_db = thresh_db(m->pot[MST_THRESH]);
-    m->slope = 1.0f - 1.0f / ratio;
-    m->knee = 6.0f;
-    m->a_att = coef_ms(attack_ms(m->pot[MST_ATTACK]));
-    m->a_rel = coef_ms(release_ms(m->pot[MST_RELEASE]));
-    m->a_det = coef_ms(8.0f);
-    m->makeup = fm_db2lin(makeup_db(m->pot[MST_MAKEUP]));
-    m->mix = (float)m->pot[MST_MIX] / 127.0f;
-    m->pump_db = pump_db(m->pot[MST_PUMP]);
-    m->a_pump = coef_ms(MASTER_PUMP_RISE_MS);
-    {
-        uint8_t was = m->comp_on;
-        m->comp_on = m->pot[MST_RATIO] != 0 || m->pot[MST_PUMP] != 0;
-        if (m->comp_on && !was) {                        /* switched on: the ramp starts at the makeup */
-            m->g_lin = m->makeup;
-            m->g_step = 0.0f;
-            m->cr = 0;
-        }
-    }
-}
-
-static void filt_coefs(master_t *m)
-{
-    float fc = 30.0f * fm_exp2f((float)m->pot[MST_CUTOFF] * (9.23f / 127.0f));   /* 30 Hz .. 18 kHz */
-    float q = 0.5f + (float)m->pot[MST_RESO] * (11.5f / 127.0f);
-    m->g_t = fm_tanf(FM_PI * fm_minf(fc, 19000.0f) / FS);
-    m->k = 1.0f / q;
-    m->a1 = 1.0f / (1.0f + m->g * (m->g + m->k));       /* the resonance may have changed */
-}
-
-/* the limiter: GAIN, CEILING, RELEASE */
-static void lim_coefs(master_t *m)
-{
-    m->lgain = fm_db2lin(lgain_db(m->pot[MST_LGAIN]));
-    m->ceil_c = fm_db2lin(ceil_db(m->pot[MST_CEIL]));
-    m->lim_thr = m->ceil_c * 0.94406f;                /* -0.5 dB under the ceiling */
-    m->knee_k = m->ceil_c * 0.96605f;                 /* -0.3 dB */
-    m->env_dec = fm_expf(-1000.0f / (lrel_ms(m->pot[MST_LREL]) * FS));
-    m->inv_dec = 1.0f / m->env_dec;
-}
-
-void master_bypass(master_t *m, int on) { m->byp = (uint8_t)(on != 0); }
-
-void master_init(master_t *m)
-{
-    int i;
-    uint8_t *z = (uint8_t *)m;
-    for (i = 0; i < (int)sizeof *m; i++)
-        z[i] = 0;
-    for (i = 0; i < MST_NPARAMS; i++)
-        m->pot[i] = MST_P[i].def;
-    m->gain = 1.0f;
-    m->vol_cur = -1.0f;                               /* unset: the first block takes the volume as it is */
-    m->lg_cur = -1.0f;                                /* (and GAIN) */
-    comp_coefs(m);
-    lim_coefs(m);
-    m->g = m->g_t = 0.0f;
-    filt_coefs(m);
-    m->g = m->g_t;
-    m->a1 = 1.0f / (1.0f + m->g * (m->g + m->k));
-}
+static float lrel_ms(int p) { return 10.0f * bm_pow2((float)p * (6.644f / 127.0f)); }   /* 10 .. 1000 */
 
 /* COMP x: the threshold falls (-4 .. -32 dB), the ratio climbs (1.5:1 .. 6:1), makeup follows (0.85 of
  * the reduction at the threshold, at most 24 dB); 3/4 is the factory's -24 dB, 4:1, +16 dB */
@@ -139,7 +52,7 @@ void master_comp1_pots(int v, uint8_t *thresh, uint8_t *ratio, uint8_t *makeup)
     static const float R[6] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f};
     float x = (float)v * (1.0f / 127.0f), thr = -4.0f - 28.0f * x, mk;
     int ri = v ? 1 + (int)(x * 4.0f + 0.5f) : 0;
-    mk = ri ? fm_minf(-thr * (1.0f - 1.0f / R[ri]) * 0.85f, 24.0f) : 0.0f;
+    mk = ri ? bm_min(-thr * (1.0f - 1.0f / R[ri]) * 0.85f, 24.0f) : 0.0f;
     *thresh = (uint8_t)((thr + 48.0f) * (127.0f / 48.0f) + 0.5f);
     *ratio = (uint8_t)ri;
     *makeup = (uint8_t)(mk * (127.0f / 24.0f) + 0.5f);
@@ -158,348 +71,261 @@ void master_djf_pots(int v, uint8_t *mode, uint8_t *cutoff)
     }
 }
 
-void master_set(master_t *m, int i, int v)
+static float frame_pole(float ms)
 {
-    if (i < 0 || i >= MST_NPARAMS)
+    // Exact 1/e frame decay, approximated from first principles in master_math.h.
+    return bm_pow2(-1442.69504089f/(ms*FS));
+}
+static void tune_comp(master_t *m)
+{
+    int ratio=m->pot[MST_RATIO];
+    m->threshold=thresh_db(m->pot[MST_THRESH]);
+    m->ratio_loss=1.f-1.f/RATIO_V[ratio];
+    m->ca=1.f-bm_pow2(-1442.69504089f*PACKET/(attack_ms(m->pot[MST_ATTACK])*FS));
+    m->cr=1.f-bm_pow2(-1442.69504089f*PACKET/(release_ms(m->pot[MST_RELEASE])*FS));
+    m->makeup=bm_fromdb(makeup_db(m->pot[MST_MAKEUP]));
+    m->blend=(float)m->pot[MST_MIX]*(1.f/127);
+    m->amount=pump_db(m->pot[MST_PUMP]);
+    if(!m->amount) { m->pump=0; m->pump_left=0; }
+    m->comp_on=(uint8_t)(ratio||m->amount);
+}
+static void tune_filter(master_t *m)
+{
+    // Bilinear transform of H(s)=1/(s²+s/Q+1), s/Q/(s²+s/Q+1),
+    // or s²/(s²+s/Q+1). Low and high are unity in their passband.
+    float freq=30.f*bm_pow2((float)m->pot[MST_CUTOFF]*(9.23f/127));
+    float theta=3.141592653589793f*freq/FS, z=theta*theta;
+    float sine=theta*(1.f+z*(-1.f/6+z*(1.f/120+z*(-1.f/5040+z/362880.f))));
+    float cosine=1.f+z*(-.5f+z*(1.f/24+z*(-1.f/720+z/40320.f)));
+    float t=sine/cosine, tt=t*t;
+    float q=.5f+11.5f*(float)m->pot[MST_RESO]/127.f, damp=t/q;
+    float d=1.f/(1.f+damp+tt);
+    switch(m->pot[MST_MODE]) {
+    case 1: m->goal=(master_filter_coef_t){tt*d,2.f*tt*d,tt*d,2.f*(tt-1.f)*d,(1.f-damp+tt)*d}; break;
+    case 2: m->goal=(master_filter_coef_t){damp*d,0.f,-damp*d,2.f*(tt-1.f)*d,(1.f-damp+tt)*d}; break;
+    case 3: m->goal=(master_filter_coef_t){d,-2.f*d,d,2.f*(tt-1.f)*d,(1.f-damp+tt)*d}; break;
+    default: m->goal=(master_filter_coef_t){1.f,0,0,0,0}; break;
+    }
+}
+static void tune_limit(master_t *m)
+{
+    m->lgain=bm_fromdb(lgain_db(m->pot[MST_LGAIN]));
+    // A tenth dB of guard keeps dense peaks beneath the marked ceiling,
+    // including the board's coarse peak display and final quantization.
+    m->ceil_c=bm_fromdb(ceil_db(m->pot[MST_CEIL])-.1f);
+    m->release=1.f-frame_pole(lrel_ms(m->pot[MST_LREL]));
+}
+void master_init(master_t *m)
+{
+    *m=(master_t){0};
+    for(int i=0;i<MST_NPARAMS;++i) m->pot[i]=MST_P[i].def;
+    m->low_gain=m->gain=m->linear=1.f;
+    m->vol_cur=m->lg_cur=-1.f;
+    tune_comp(m); tune_filter(m); tune_limit(m);
+    m->filt=m->goal;
+}
+void master_bypass(master_t *m,int on)
+{
+    int byp=on!=0;
+    if(byp==m->byp) return;
+    m->byp=(uint8_t)byp;
+    m->peak=m->knee_env=m->gr=m->gr_view=m->pump=0;
+    m->packet=m->ramp_left=m->pump_left=0;
+    m->linear=1.f;
+    m->left=m->right=(master_filter_lane_t){0};
+    m->lg_cur=byp?1.f:-1.f;
+}
+void master_set(master_t *m,int i,int v)
+{
+    if(i<0||i>=MST_NPARAMS) return;
+    int old_mode=m->pot[MST_MODE], old_lim=m->pot[MST_LIMIT];
+    m->pot[i]=(uint8_t)(v<0?0:v>MST_P[i].max?MST_P[i].max:v);
+    if(i==MST_COMP1)
+        master_comp1_pots(m->pot[i],&m->pot[MST_THRESH],&m->pot[MST_RATIO],&m->pot[MST_MAKEUP]);
+    if(i==MST_DJF)
+        master_djf_pots(m->pot[i],&m->pot[MST_MODE],&m->pot[MST_CUTOFF]);
+    if(i<=MST_PUMPSRC||i==MST_COMP1) {
+        int active=m->comp_on;
+        tune_comp(m);
+        if(!active||!m->comp_on) {
+            m->peak=m->knee_env=m->gr=m->gr_view=0;
+            m->packet=m->ramp_left=0; m->linear=1.f;
+        }
+    } else if(i==MST_MODE||i==MST_CUTOFF||i==MST_RESO||i==MST_DJF) {
+        tune_filter(m);
+        if(!old_mode) { m->filt=m->goal; m->left=m->right=(master_filter_lane_t){0}; }
+    } else if(i>=MST_LGAIN) {
+        tune_limit(m);
+        if(i==MST_CEIL) m->low_gain=m->gain=1.f;
+    } else if(old_lim!=m->pot[MST_LIMIT]) {
+        m->hold=m->la_pos=0;
+        m->low_gain=m->gain=1.f;
+        for(int j=0;j<MST_LA;++j) m->la[j]=m->la_r[j]=0;
+    }
+}
+int master_get(const master_t *m,int i) { return (i>=0&&i<MST_NPARAMS)?m->pot[i]:0; }
+void master_key(master_t *m,int kit,float vel)
+{
+    int prefer=m->pot[MST_PUMPSRC];
+    if(m->byp||!m->amount||(prefer!=PUMP_BOTH&&prefer!=kit)) return;
+    m->pump_start=m->pump;
+    m->pump_goal=m->amount*(.5f+.5f*bm_limit(vel,0,1));
+    m->pump_left=PUMP_PACKETS;
+}
+GM_INLINE float curve(float over,float ratio_loss)
+{
+    // Rounded 4 dB knee: use a cubic shoulder below/at threshold, then
+    // the regular ratio above. Both gain and slope match at transitions.
+    float x=bm_limit((over+2.f)*.25f,0.f,1.f);
+    return ratio_loss*(2.f*x*x*x*(2.f-x)+bm_max(over-2.f,0.f));
+}
+GM_INLINE float biquad(float x,master_filter_coef_t c,master_filter_lane_t *z)
+{
+    float y=bm_clean(c.b0*x+c.b1*z->x1+c.b2*z->x2-c.a1*z->y1-c.a2*z->y2);
+    // Time-varying high-Q sweeps can briefly store far more energy than
+    // a steady filter. Bound the feedback to +12 dBFS, above normal mix
+    // peaks, before it can drive the downstream limiter for several beats.
+    y=bm_limit(y,-4.f,4.f);
+    z->x2=z->x1; z->x1=x;
+    z->y2=z->y1; z->y1=y;
+    return y;
+}
+GM_INLINE float slew(float a,float b,float rate)
+{
+    return bm_abs(a-b)<1e-5f?b:a+(b-a)*rate;
+}
+
+GM_RAM void master_pre_st(master_t *m,float *l,float *r,int n)
+{
+    int comp=m->comp_on, filter=m->pot[MST_MODE]!=0;
+    if(m->byp||(!comp&&!filter)) return;
+    float pk=m->peak, env=m->knee_env, rd=m->gr, grmax=0, duck=m->pump;
+    float gain=m->linear, step=m->step;
+    int packet=m->packet, ramp=m->ramp_left, rise=m->pump_left;
+    if(comp) {
+        float ratio=m->ratio_loss, th=m->threshold, mix=m->blend, adj=m->makeup;
+        float ca=m->ca, cr=m->cr, start=m->pump_start, goal=m->pump_goal;
+        for(int j=0;j<n;++j) {
+            float a=l[j], b=r[j];
+            pk=bm_max(pk,bm_max(bm_abs(a),bm_abs(b)));
+            if(++packet==PACKET) {
+                packet=0;
+                // Decaying peak on the control grid, so a bass half-wave
+                // cannot pull the target all the way back between crests.
+                env=bm_max(pk,env*.957f);
+                pk=0.f;
+                float target=(ratio>0.f&&env>1e-8f)?curve(bm_todb(env)-th,ratio):0.f;
+                rd=bm_clean(rd+(target-rd)*(target>rd?ca:cr));
+                if(rise) {
+                    float t=(float)(PUMP_PACKETS+1-rise)*(1.f/PUMP_PACKETS);
+                    duck=start+(goal-start)*t*t*(3.f-2.f*t);
+                    --rise;
+                } else duck=bm_clean(duck*(1.f-cr));
+                float drop=rd+duck;
+                grmax=bm_max(grmax,drop);
+                float wet=adj*bm_fromdb(-drop);
+                step=(1.f+mix*(wet-1.f)-gain)*(1.f/PACKET);
+                ramp=PACKET;
+            }
+            if(ramp) { gain+=step; --ramp; }
+            l[j]=a*gain; r[j]=b*gain;
+        }
+        m->peak=pk; m->knee_env=env; m->gr=rd; m->pump=duck;
+        m->packet=(uint8_t)packet; m->pump_left=(uint8_t)rise; m->ramp_left=(uint8_t)ramp;
+        m->linear=gain; m->step=step;
+        m->gr_view=bm_max(grmax,m->gr_view*.93f);
+    }
+    if(filter) {
+        master_filter_coef_t c=m->filt, d=m->goal;
+        master_filter_lane_t a=m->left,b=m->right;
+        // The stable second-order coefficient region is convex, so a
+        // small interpolation across the control packet cannot destabilize it.
+        // 1.5 ms time constant preserves responsive tight sweeps.
+        int moving=c.a1!=d.a1||c.a2!=d.a2||c.b0!=d.b0||c.b1!=d.b1||c.b2!=d.b2;
+        for(int j=0;j<n;++j) {
+            if(moving) {
+                float err=bm_abs(d.a1-c.a1)+bm_abs(d.a2-c.a2)+bm_abs(d.b0-c.b0)
+                          +bm_abs(d.b1-c.b1)+bm_abs(d.b2-c.b2);
+                if(err<1e-6f) { c=d; moving=0; }
+                else {
+                    c.b0+=(d.b0-c.b0)*.015f; c.b1+=(d.b1-c.b1)*.015f; c.b2+=(d.b2-c.b2)*.015f;
+                    c.a1+=(d.a1-c.a1)*.015f; c.a2+=(d.a2-c.a2)*.015f;
+                }
+            }
+            l[j]=biquad(l[j],c,&a); r[j]=biquad(r[j],c,&b);
+        }
+        m->filt=c; m->left=a; m->right=b;
+    }
+}
+
+GM_RAM void master_post_st(master_t *m,float *l,float *r,int n)
+{
+    float into=m->byp?1.f:m->lgain, lc=m->lg_cur<0?into:m->lg_cur;
+    if(!m->pot[MST_LIMIT]) {
+        if(m->byp) return; // No enabled safety limiter: true, undelayed bypass.
+        for(int j=0;j<n;++j) {
+            if(lc!=into) lc=slew(lc,into,.00227f);
+            l[j]=bm_limit(l[j]*lc,-1.f,1.f); r[j]=bm_limit(r[j]*lc,-1.f,1.f);
+        }
+        m->lg_cur=lc;
         return;
-    if (i == MST_COMP1) {                             /* the macros: their pots, then as those */
-        m->pot[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
-        master_comp1_pots(m->pot[i], &m->pot[MST_THRESH], &m->pot[MST_RATIO], &m->pot[MST_MAKEUP]);
-        comp_coefs(m);
-        return;
     }
-    if (i == MST_DJF) {
-        m->pot[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
-        master_djf_pots(m->pot[i], &m->pot[MST_MODE], &m->pot[MST_CUTOFF]);
-        filt_coefs(m);
-        return;
+    float ceiling=m->ceil_c, low=m->low_gain, gain=m->gain, minimum=1.f;
+    float rel=m->release;
+    int pos=m->la_pos, hold=m->hold;
+    for(int j=0;j<n;++j) {
+        float a=l[j], b=r[j];
+        if(lc!=into) { lc=slew(lc,into,.00227f); }
+        if(lc!=1.f) { a*=lc; b*=lc; }
+        float input=bm_max(bm_abs(a),bm_abs(b));
+        // A stronger event always owns the full lookahead window; release
+        // only after its delayed samples. Divide only on a larger peak.
+        if(input*low>ceiling) {
+            low=ceiling/bm_max(input,ceiling);
+            hold=MST_LA;
+        } else if(input>ceiling&&input*low>ceiling*.98f) hold=MST_LA;
+        else if(hold>0) --hold;
+        else low=slew(low,1.f,rel);
+        gain=gain>low?slew(gain,low,.16f):low;
+        float da=m->la[pos], db=m->la_r[pos];
+        m->la[pos]=a; m->la_r[pos]=b;
+        pos=(pos+1)&(MST_LA-1);
+        float out=bm_max(bm_abs(da),bm_abs(db)), applied=gain;
+        if(out*applied>ceiling) applied=ceiling/bm_max(out,ceiling);
+        minimum=bm_min(minimum,applied);
+        l[j]=da*applied; r[j]=db*applied;
     }
-    m->pot[i] = (uint8_t)(v < 0 ? 0 : v > MST_P[i].max ? MST_P[i].max : v);
-    if (i <= MST_PUMPSRC)
-        comp_coefs(m);
-    else if (i >= MST_LGAIN)
-        lim_coefs(m);
-    else
-        filt_coefs(m);
+    m->lg_cur=lc; m->low_gain=low; m->gain=gain;
+    m->la_pos=pos; m->hold=hold;
+    m->lgr_view=bm_max(m->lgr_view*.93f,minimum<1.f?-bm_todb(minimum):0.f);
 }
 
-int master_get(const master_t *m, int i) { return (i >= 0 && i < MST_NPARAMS) ? m->pot[i] : 0; }
-
-void master_key(master_t *m, int kit, float vel)
+GM_RAM void master_volume_st(master_t *m,float *l,float *r,int n,float volume)
 {
-    int src = m->pot[MST_PUMPSRC];
-    if (!m->pot[MST_PUMP] || (src == PUMP_909 && kit != 0) || (src == PUMP_808 && kit != 1))
-        return;
-    m->pump_tgt = m->pump_db * (0.5f + 0.5f * vel);   /* an accented kick pumps deeper */
+    float c=m->vol_cur<0.f?volume:m->vol_cur;
+    if(c!=1.f||volume!=1.f)
+        for(int j=0;j<n;++j) {
+            if(c!=volume) c=slew(c,volume,.00227f);
+            l[j]*=c; r[j]*=c;
+        }
+    m->vol_cur=c;
 }
-
-/* static curve: gain reduction (dB, >= 0) for a level (dB), soft knee */
-GM_INLINE float gr_of(const master_t *m, float lv)
+void master_process_st(master_t *m,float *l,float *r,int n,float volume)
 {
-    float over = lv - m->thr_db, h = 0.5f * m->knee;
-    if (over <= -h)
-        return 0.0f;
-    if (over >= h)
-        return m->slope * over;
-    over += h;
-    return m->slope * over * over / (2.0f * m->knee);
+    master_pre_st(m,l,r,n);
+    master_post_st(m,l,r,n);
+    master_volume_st(m,l,r,n,volume);
 }
-
-void master_process(master_t *m, float *x, int n, float volume)
+void master_process(master_t *m,float *x,int n,float volume)
 {
-    int i, mode = m->pot[MST_MODE];
-    float k = m->k, grmax = 0.0f;
-    for (i = 0; i < n; i++) {
-        float s = x[i];
-        if (m->comp_on) {
-            float lv, want, total, wet;
-            /* the level: mean square over ~8 ms, x2 so a sine reads its peak. Read sample by sample
-             * (|x|), the reduction chased every cycle of a bass note and grabbed each kick within a
-             * millisecond: audio-rate gain movement, heard as clicks */
-            m->ms = fm_flush(m->a_det * m->ms + (1.0f - m->a_det) * s * s);
-            if (m->cr == 0) {                                /* the static curve, every MST_CR samples */
-                lv = 2.0f * m->ms;
-                m->want = (lv > 1e-12f && m->slope > 0.0f) ? gr_of(m, 3.0103f * fm_log2f(lv)) : 0.0f;
-            }
-            want = m->want;
-            m->gr = want > m->gr ? m->a_att * m->gr + (1.0f - m->a_att) * want
-                                 : m->a_rel * m->gr + (1.0f - m->a_rel) * want;
-            if (m->pump_tgt > m->pump) {                     /* PUMP: rise to the kick's depth ... */
-                m->pump = m->a_pump * m->pump + (1.0f - m->a_pump) * m->pump_tgt;
-                if (m->pump_tgt - m->pump < 0.05f)
-                    m->pump_tgt = 0.0f;                      /* ... then let go: the release swells back */
-            } else {
-                m->pump = fm_flush(m->a_rel * m->pump);
-            }
-            total = m->gr + m->pump;
-            if (total > grmax)
-                grmax = total;
-            if (m->cr == 0) {                                /* the gain, linear, ramped over MST_CR samples */
-                m->g_step = (m->makeup * fm_db2lin(-total) - m->g_lin) * (1.0f / MST_CR);
-                m->cr = MST_CR;
-            }
-            m->cr--;
-            m->g_lin += m->g_step;
-            wet = s * m->g_lin;
-            s = s + (wet - s) * m->mix;
-        }
-        if (mode) {
-            float g = m->g, a1;
-            if (g != m->g_t) {                               /* the cutoff moving: its coefficient too */
-                g = m->g += (m->g_t - m->g) * 0.0625f;
-                if (fm_fabsf(m->g_t - g) < 1e-6f * m->g_t)
-                    g = m->g = m->g_t;
-                m->a1 = 1.0f / (1.0f + g * (g + k));
-            }
-            a1 = m->a1;
-            float v3 = s - m->ic2;
-            float v1 = a1 * m->ic1 + g * a1 * v3;
-            float v2 = m->ic2 + g * v1;
-            m->ic1 = fm_flush(2.0f * v1 - m->ic1);
-            m->ic2 = fm_flush(2.0f * v2 - m->ic2);
-            s = mode == 1 ? v2 : mode == 2 ? v1 : s - k * v1 - v2;
-        }
-        s *= volume;
-        if (m->pot[MST_LIMIT]) {
-            /* look ahead MST_LA samples: a peak is seen when it enters, the gain eases down over the
-             * MST_LA samples it takes to come out, and is held for them. (It used to halve the
-             * distance every sample: a step in the waveform, a click on every limited kick.) */
-            float a = fm_fabsf(s), d;
-            if (a >= m->env) {
-                m->env = a;
-                m->hold = MST_LA;
-                /* a divide only for a new peak over the ceiling. The compiler computes the divide
-                 * before the test, so it must be safe on its own: a clamp INSIDE the branch is folded
-                 * away (a > 0.8 there) and 0.2-beta crashed here on 1 / 0 (firmware/hal/fm1_irq.h). */
-                float r = 1.0f / fm_maxf(a, 0.8f);
-                m->inv_env = a > 0.8f ? r : 0.0f;
-            } else if (m->hold) {
-                m->hold--;
-            } else {
-                m->env *= 0.99985f;
-                m->inv_env *= 1.0001500225f;                 /* 1 / 0.99985 */
-            }
-            {
-                float want = m->env > 0.8f ? 0.8f * m->inv_env : 1.0f;
-                m->gain += (want - m->gain) * (want < m->gain ? (5.0f / MST_LA) : 0.002f);
-            }
-            d = m->la[m->la_pos];
-            m->la[m->la_pos] = s;
-            m->la_pos = (m->la_pos + 1) % MST_LA;
-            s = d * m->gain;
-            if (s > 0.89f || s < -0.89f)
-                s = s > 0.0f ? 0.89f + 0.11f * fm_tanhf((s - 0.89f) * 9.0f)
-                             : -0.89f - 0.11f * fm_tanhf((-s - 0.89f) * 9.0f);
-        } else {
-            s = fm_clampf(s, -1.0f, 1.0f);
-        }
-        x[i] = s;
+    // Independent zero work area carries the duplicate mono lane through
+    // the same stereo-linked algorithm; never alias channel state or data.
+    for(int k=0;k<n;k+=32) {
+        float r[32];
+        int count=n-k<32?n-k:32;
+        for(int j=0;j<count;++j) r[j]=x[k+j];
+        master_process_st(m,x+k,r,count,volume);
     }
-    m->gr_view = grmax > m->gr_view ? grmax : m->gr_view * 0.93f;   /* the meter: peak, falling */
-}
-
-/* the limiter's last stage: a soft knee over k rounding toward the ceiling c (w = c - k wide; iw = 1 / w, worked out
- * once a block), its slope 1 where it starts (X0X's was over 0.89 toward 1.0: master_process keeps it) */
-GM_INLINE float lim_knee(float s, float k, float w, float iw)
-{
-    if (s > k)
-        return k + w * fm_tanhf((s - k) * iw);
-    if (s < -k)
-        return -k - w * fm_tanhf((-s - k) * iw);
-    return s;
-}
-
-/* GhettoMachine 0.5 (CPU): master_pre_st, master_post_st and master_volume_st run from RAM (gm_ram.h), with their
- * running state in locals for the block: xl and xr may alias the struct for all the compiler knows, so it loaded and
- * stored every field of it each sample. The same arithmetic, in the same order. */
-GM_RAM void master_pre_st(master_t *m, float *xl, float *xr, int n)
-{
-    int i, mode = m->pot[MST_MODE], comp = m->comp_on && !m->byp;
-    float k = m->k, grmax = 0.0f;
-    if (!comp && !mode) {
-        m->gr_view *= 0.93f;
-        return;
-    }
-    const float a_det = m->a_det, a_att = m->a_att, a_rel = m->a_rel, a_pump = m->a_pump, slope = m->slope;
-    const float makeup = m->makeup, mix = m->mix, g_t = m->g_t;
-    float ms = m->ms, want = m->want, gr = m->gr, pump = m->pump, pump_tgt = m->pump_tgt;
-    float g_lin = m->g_lin, g_step = m->g_step;
-    int cr = m->cr;
-    float g = m->g, a1 = m->a1, ic1 = m->ic1, ic2 = m->ic2, ic1r = m->ic1r, ic2r = m->ic2r;
-    for (i = 0; i < n; i++) {
-        float s = xl[i], sr = xr[i];
-        if (comp) {
-            float lv, total, wet;
-            /* the level: mean square over ~8 ms, x2 so a sine reads its peak. Read sample by sample
-             * (|x|), the reduction chased every cycle of a bass note and grabbed each kick within a
-             * millisecond: audio-rate gain movement, heard as clicks */
-            /* both sides' power, each term as master_process forms it, so l == r gives its value */
-            ms = fm_flush(a_det * ms + 0.5f * ((1.0f - a_det) * s * s + (1.0f - a_det) * sr * sr));
-            if (cr == 0) {                                   /* the static curve, every MST_CR samples */
-                lv = 2.0f * ms;
-                want = (lv > 1e-12f && slope > 0.0f) ? gr_of(m, 3.0103f * fm_log2f(lv)) : 0.0f;
-            }
-            gr = want > gr ? a_att * gr + (1.0f - a_att) * want
-                           : a_rel * gr + (1.0f - a_rel) * want;
-            if (pump_tgt > pump) {                           /* PUMP: rise to the kick's depth ... */
-                pump = a_pump * pump + (1.0f - a_pump) * pump_tgt;
-                if (pump_tgt - pump < 0.05f)
-                    pump_tgt = 0.0f;                         /* ... then let go: the release swells back */
-            } else {
-                pump = fm_flush(a_rel * pump);
-            }
-            total = gr + pump;
-            if (total > grmax)
-                grmax = total;
-            if (cr == 0) {                                   /* the gain, linear, ramped over MST_CR samples */
-                g_step = (makeup * fm_db2lin(-total) - g_lin) * (1.0f / MST_CR);
-                cr = MST_CR;
-            }
-            cr--;
-            g_lin += g_step;
-            wet = s * g_lin;
-            s = s + (wet - s) * mix;
-            wet = sr * g_lin;
-            sr = sr + (wet - sr) * mix;
-        }
-        if (mode) {
-            if (g != g_t) {                                  /* the cutoff moving: its coefficient too */
-                g += (g_t - g) * 0.0625f;
-                if (fm_fabsf(g_t - g) < 1e-6f * g_t)
-                    g = g_t;
-                a1 = 1.0f / (1.0f + g * (g + k));
-            }
-            float v3 = s - ic2;
-            float v1 = a1 * ic1 + g * a1 * v3;
-            float v2 = ic2 + g * v1;
-            ic1 = fm_flush(2.0f * v1 - ic1);
-            ic2 = fm_flush(2.0f * v2 - ic2);
-            s = mode == 1 ? v2 : mode == 2 ? v1 : s - k * v1 - v2;
-            v3 = sr - ic2r;
-            v1 = a1 * ic1r + g * a1 * v3;
-            v2 = ic2r + g * v1;
-            ic1r = fm_flush(2.0f * v1 - ic1r);
-            ic2r = fm_flush(2.0f * v2 - ic2r);
-            sr = mode == 1 ? v2 : mode == 2 ? v1 : sr - k * v1 - v2;
-        }
-        xl[i] = s;
-        xr[i] = sr;
-    }
-    m->ms = ms;
-    m->want = want;
-    m->gr = gr;
-    m->pump = pump;
-    m->pump_tgt = pump_tgt;
-    m->g_lin = g_lin;
-    m->g_step = g_step;
-    m->cr = (uint8_t)cr;
-    m->g = g;
-    m->a1 = a1;
-    m->ic1 = ic1;
-    m->ic2 = ic2;
-    m->ic1r = ic1r;
-    m->ic2r = ic2r;
-    m->gr_view = grmax > m->gr_view ? grmax : m->gr_view * 0.93f;   /* the meter: peak, falling */
-}
-
-_Static_assert((MST_LA & (MST_LA - 1)) == 0, "MST_LA: a power of two (the look-ahead's ring wraps by a mask)");
-GM_RAM void master_post_st(master_t *m, float *xl, float *xr, int n)
-{
-    int i;
-    float lt = m->byp ? 1.0f : m->lgain, lc = m->lg_cur < 0.0f ? lt : m->lg_cur, gmin = 1.0f;
-    if (m->pot[MST_LIMIT]) {
-        const float thr = m->lim_thr, kk = m->knee_k, kw = m->ceil_c - m->knee_k, kiw = 1.0f / kw;
-        const float env_dec = m->env_dec, inv_dec = m->inv_dec;
-        float env = m->env, inv_env = m->inv_env, gain = m->gain, *la = m->la, *la_r = m->la_r;
-        int hold = m->hold, pos = m->la_pos;
-        for (i = 0; i < n; i++) {
-            float s = xl[i], sr = xr[i];
-            if (lc != lt) {                          /* GAIN glides (~10 ms): no zipper */
-                lc += (lt - lc) * 0.0022651f;
-                if (fm_fabsf(lt - lc) < 1e-5f)
-                    lc = lt;
-            }
-            s *= lc;
-            sr *= lc;
-            /* look ahead MST_LA samples: a peak is seen when it enters, the gain eases down over the
-             * MST_LA samples it takes to come out, and is held for them. (It used to halve the
-             * distance every sample: a step in the waveform, a click on every limited kick.) */
-            float a = fm_maxf(fm_fabsf(s), fm_fabsf(sr)), d, dr;
-            if (a >= env) {
-                env = a;
-                hold = MST_LA;
-                /* a divide only for a new peak over the threshold. The compiler computes the divide
-                 * before the test, so it must be safe on its own: a clamp INSIDE the branch is folded
-                 * away (a > thr there) and 0.2-beta crashed here on 1 / 0 (firmware/hal/fm1_irq.h). */
-                float r = 1.0f / fm_maxf(a, thr);
-                inv_env = a > thr ? r : 0.0f;
-            } else if (hold) {
-                hold--;
-            } else {
-                env *= env_dec;
-                inv_env *= inv_dec;
-            }
-            {
-                float want = env > thr ? thr * inv_env : 1.0f;
-                gain += (want - gain) * (want < gain ? (5.0f / MST_LA) : 0.002f);
-            }
-            if (gain < gmin)
-                gmin = gain;
-            d = la[pos];
-            dr = la_r[pos];
-            la[pos] = s;
-            la_r[pos] = sr;
-            pos = (pos + 1) & (MST_LA - 1);
-            xl[i] = lim_knee(d * gain, kk, kw, kiw);
-            xr[i] = lim_knee(dr * gain, kk, kw, kiw);
-        }
-        m->env = env;
-        m->inv_env = inv_env;
-        m->gain = gain;
-        m->hold = hold;
-        m->la_pos = pos;
-    } else {
-        for (i = 0; i < n; i++) {
-            float s = xl[i], sr = xr[i];
-            if (lc != lt) {                          /* GAIN glides (~10 ms): no zipper */
-                lc += (lt - lc) * 0.0022651f;
-                if (fm_fabsf(lt - lc) < 1e-5f)
-                    lc = lt;
-            }
-            xl[i] = fm_clampf(s * lc, -1.0f, 1.0f);
-            xr[i] = fm_clampf(sr * lc, -1.0f, 1.0f);
-        }
-    }
-    m->lg_cur = lc;
-    {
-        float lg = gmin < 0.9999f ? -6.0206f * fm_log2f(gmin) : 0.0f;
-        m->lgr_view = lg > m->lgr_view ? lg : m->lgr_view * 0.93f;
-    }
-}
-
-GM_RAM void master_volume_st(master_t *m, float *xl, float *xr, int n, float volume)
-{
-    int i;
-    float vc = m->vol_cur < 0.0f ? volume : m->vol_cur;
-    if (vc == volume && volume == 1.0f)
-        return;
-    for (i = 0; i < n; i++) {
-        if (vc != volume) {                          /* the MASTER knob glides (~10 ms): no zipper */
-            vc += (volume - vc) * 0.0022651f;
-            if (fm_fabsf(volume - vc) < 1e-5f)
-                vc = volume;
-        }
-        xl[i] *= vc;
-        xr[i] *= vc;
-    }
-    m->vol_cur = vc;
-}
-
-void master_process_st(master_t *m, float *xl, float *xr, int n, float volume)
-{
-    master_pre_st(m, xl, xr, n);
-    master_post_st(m, xl, xr, n);
-    master_volume_st(m, xl, xr, n, volume);
 }
 
 static void put_num(char *b, float v, int decimals, const char *unit)
@@ -528,6 +354,7 @@ static void put_num(char *b, float v, int decimals, const char *unit)
 
 void master_format(const master_t *m, int i, char *b)
 {
+    if(i<0||i>=MST_NPARAMS) { *b=0; return; }
     int p = m->pot[i];
     switch (i) {
     case MST_THRESH: put_num(b, thresh_db(p), thresh_db(p) > -10.0f ? 1 : 0, "dB"); return;
@@ -556,7 +383,7 @@ void master_format(const master_t *m, int i, char *b)
         return;
     }
     case MST_CUTOFF: {
-        float fc = 30.0f * fm_exp2f((float)p * (9.23f / 127.0f));
+        float fc = 30.0f * bm_pow2((float)p * (9.23f / 127.0f));
         if (fc >= 1000.0f)
             put_num(b, fc / 1000.0f, 1, "k");
         else
@@ -564,7 +391,7 @@ void master_format(const master_t *m, int i, char *b)
         return;
     }
     default: {
-        const x0x_param_t *d = &MST_P[i];
+        const bong_param_t *d = &MST_P[i];
         if (d->names) {
             const char *s = d->names[p];
             while ((*b = *s++) != 0)

@@ -7,7 +7,7 @@
  * integers, so a saved sound is engine-version independent as long as a pot keeps
  * its meaning. */
 #pragma once
-#include <stdint.h>
+#include "bong_param.h"
 
 /* X0X's pan: a balance law, pot 0..127, 64 = centre. Centre is 1 on both sides exactly (a centred
  * mix is the mono one, bit for bit); toward a side the other fades along a quarter cosine and the
@@ -39,9 +39,4 @@ static inline float x0x_glide_block(float *cur, float tgt, int n)
     return e / (float)n;
 }
 
-typedef struct {
-    const char *name;                 /* <= 6 characters: drawn above a knob */
-    uint8_t max;                      /* 127 = continuous; else switch with max+1 positions */
-    uint8_t def;                      /* power-on value */
-    const char *const *names;         /* switch: max+1 labels (<= 5 chars), else 0 */
-} x0x_param_t;
+typedef bong_param_t x0x_param_t;

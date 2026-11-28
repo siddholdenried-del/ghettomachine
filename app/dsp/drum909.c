@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* The original hardware kit does not link the reference voices or their assets. */
+#ifdef PLAT_HOST
 /* The 9W9 TR-909 voices on the FM-1. A port of 9W9's er99_engine.c,
  * er99_circuit.h, er99_tom909.h and er99_perc909.h (GPL-3.0): the circuit models,
  * the fitted constants, the defaults and the per-trigger pinning are 9W9's, line
@@ -1012,3 +1014,5 @@ int drum909_active(const drum909_t *d)
             return 1;
     return 0;
 }
+
+#endif /* PLAT_HOST reference engine */

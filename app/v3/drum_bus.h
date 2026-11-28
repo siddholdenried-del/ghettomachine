@@ -2,8 +2,6 @@
 #ifndef FM1_ORIGINAL_DRUM_BUS_H
 #define FM1_ORIGINAL_DRUM_BUS_H
 #include <stdint.h>
-#include "../dsp/fastmath.h"
-#include "../dsp/x0x_param.h"
 
 enum { BUS_FRAMES = 256, BUS_PADS = 11 };
 typedef struct {

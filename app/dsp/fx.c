@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* GhettoMachine's effects and master bus: BongFX's BongVerb and BongDelay on the sends, then BongMaster (master.c and
  * mbus.c), behind fx.h. */
-#define FM_ALWAYS_INLINE                  /* (code in RAM here: fastmath.h, gm_ram.h) */
+#define BONG_MASTER_MATH_INLINE            /* render path can inline locally, even from RAM */
 #include "fx.h"
 #include "bongfx.h"
 #include "master.h"
 #include "mbus.h"
-#include "fastmath.h"
+#include "mbus_math.h"
 #include "gm_ram.h"
 
 #ifdef PLAT_HOST
@@ -79,7 +79,7 @@ static const uint8_t PV[NPRESET][NPK] = {
     {58, 5, 42, 58, 21, 127, 20, 32, 16, 10, 3, 74, 0, 4, 95, 80, 34, 127, 12, 0, 64, 18, 3, 75},
 };
 static const char *const ONOFF_N[] = {"OFF", "ON"};
-static const x0x_param_t OWN_P[2] = {{"PRESET", NPRESET - 1, 0, PRESET_N}, {"BYPASS", 1, 0, ONOFF_N}};
+static const bong_param_t OWN_P[2] = {{"PRESET", NPRESET - 1, 0, PRESET_N}, {"BYPASS", 1, 0, ONOFF_N}};
 
 /* ---- the sends' knobs. Their defaults are the selected audition presets (bongverb's and bongdelay's presets.json:
  * Motion Plate 0 / .49 / .16 / .44, return .48; Clock Echo .27 (111 ms) / .46 / .52 / .21, return .53) on 0..127; the
@@ -94,20 +94,19 @@ static const char *const RSV_N[1] = {"-"};
    quarter-dB steps to +12 dB more (175: +15.5 dB over the preset's), for dub: returns louder than the dry. A saved
    project's 0..127 sounds the same. */
 #define LVL_MAX 175
-static float fm_absf_(float x) { return x < 0.0f ? -x : x; }
 static float lvl_gain(int v)              /* LEVEL -> times the preset's return */
 {
-    return v <= 127 ? (float)v * (1.0f / 85.0f) : (127.0f / 85.0f) * fm_exp2f((float)(v - 127) * (0.25f / 6.0206f));
+    return v <= 127 ? (float)v * (1.0f / 85.0f) : (127.0f / 85.0f) * bm_exp2((float)(v - 127) * (0.25f / 6.0206f));
 }
 
-static const x0x_param_t SEND_P[12] = {
+static const bong_param_t SEND_P[12] = {
     {"Decay", 127, 62, 0}, {"Damp", 127, 56, 0}, {"PreDly", 127, 20, 0}, {"RvLvl", LVL_MAX, 85, 0},
     {"DlTime", 12, 2, DIV_N}, {"Regen", 127, 58, 0}, {"Tone", 127, 66, 0}, {"DlLvl", LVL_MAX, 85, 0},
     {"Mode", 2, 0, MODE_N}, {"Drive", 127, 27, 0}, {"-", 0, 0, RSV_N}, {"-", 0, 0, RSV_N},
 };
 /* the second pages': the delay's WIDTH, WOBBLE and LOW CUT, the reverb's SIZE (full), MOTION and LOW CUT; at these
  * defaults both sound as their kernels do */
-static const x0x_param_t SEND2_P[FXP_ALL - FXP_NUM] = {
+static const bong_param_t SEND2_P[FXP_ALL - FXP_NUM] = {
     {"Width", 127, 0, 0}, {"Wobble", 127, 0, 0}, {"DlCut", 127, 0, 0},
     {"Size", 127, 127, 0}, {"Motion", 127, 0, 0}, {"RvCut", 127, 0, 0},
 };
@@ -181,7 +180,7 @@ void fx_init(int16_t *dly_line, int dly_len)
     master_bypass(&mst, 0);
 }
 
-const x0x_param_t *fx_param(int i)
+const bong_param_t *fx_param(int i)
 {
     if (i >= FXP_NUM && i < FXP_ALL)
         return &SEND2_P[i - FXP_NUM];
@@ -211,7 +210,7 @@ int fx_get(int i)
 
 void fx_set(int i, int v)
 {
-    const x0x_param_t *p = fx_param(i);
+    const bong_param_t *p = fx_param(i);
     if (!p)
         return;
     v = v < 0 ? 0 : v > p->max ? p->max : v;
@@ -238,7 +237,7 @@ void fx_format(int i, char *buf)
         return;
     if (i == FXP_RV_LEVEL || i == FXP_DL_LEVEL) {   /* the returns: dB against the preset's return */
         int v = send_pot[i];
-        float db = v > 0 ? 6.0206f * fm_log2f(lvl_gain(v)) : -99.0f;
+        float db = v > 0 ? 6.0206f * bm_log2(lvl_gain(v)) : -99.0f;
         int t = (int)(db * 10.0f + (db < 0.0f ? -0.5f : 0.5f)), j = 0, a;
         char d[8];
         if (v == 0) {
@@ -307,12 +306,12 @@ GM_RAM void fx_master(float *l, float *r, int n, float volume)
         float a = l[i] * BUS_TRIM, b = r[i] * BUS_TRIM, p;
         l[i] = a;
         r[i] = b;
-        p = fm_maxf(fm_fabsf(a), fm_fabsf(b));
+        p = bm_max(bm_abs(a), bm_abs(b));
         if (p > pk)
             pk = p;
     }
-    in_pk[0] = fm_maxf(in_pk[0], pk);
-    in_pk[1] = fm_maxf(in_pk[1], pk);
+    in_pk[0] = bm_max(in_pk[0], pk);
+    in_pk[1] = bm_max(in_pk[1], pk);
     if (!byp && mb.eq_on)                 /* (the EQ, TAPE and STEREO and the meters: in the flash, called while on) */
         GM_FAR(mbus_eq)(&mb, l, r, n);
     master_pre_st(&mst, l, r, n);         /* the compressor (not while bypassed), the filter */
@@ -322,7 +321,7 @@ GM_RAM void fx_master(float *l, float *r, int n, float volume)
     {
         float a = out_side[0], b = out_side[1];
         for (i = 0; i < n; i++) {
-            float x = fm_fabsf(l[i]), y = fm_fabsf(r[i]);
+            float x = bm_abs(l[i]), y = bm_abs(r[i]);
             if (x > a)
                 a = x;
             if (y > b)
@@ -330,10 +329,10 @@ GM_RAM void fx_master(float *l, float *r, int n, float volume)
         }
         out_side[0] = a;
         out_side[1] = b;
-        pk = fm_maxf(a, b);
+        pk = bm_max(a, b);
     }
-    out_pk[0] = fm_maxf(out_pk[0], pk);
-    out_pk[1] = fm_maxf(out_pk[1], pk);
+    out_pk[0] = bm_max(out_pk[0], pk);
+    out_pk[1] = bm_max(out_pk[1], pk);
     if (mb.meter_on)
         GM_FAR(mbus_meter)(&mb, l, r, n);
     master_volume_st(&mst, l, r, n, volume);   /* the MASTER volume, last */
@@ -375,7 +374,7 @@ static float take(volatile float *p)
 }
 float fx_in_peak(int who) { return take(&in_pk[who & 1]); }
 float fx_out_peak(int who) { return take(&out_pk[who & 1]); }
-float fx_db(float lin) { return lin > 1e-6f ? 6.0206f * fm_log2f(lin) : -120.0f; }
+float fx_db(float lin) { return lin > 1e-6f ? 6.0206f * bm_log2(lin) : -120.0f; }
 void fx_out_sides(float *l, float *r)
 {
     *l = out_side[0];
@@ -386,8 +385,8 @@ float fx_delay_ms(void) { return bongdelay_ms(&dly); }
 float fx_return_now(int which)            /* (the screen) a return's output now, as it joins the mix: 0 the verb, 1 the delay */
 {
     if (which)
-        return dl_off ? 0.0f : gain_dl_now * fm_absf_(dly.wet);
-    return gain_rv_now * 0.5f * (fm_absf_(verb.new_l) + fm_absf_(verb.new_r));
+        return dl_off ? 0.0f : gain_dl_now * bm_abs(dly.wet);
+    return gain_rv_now * 0.5f * (bm_abs(verb.new_l) + bm_abs(verb.new_r));
 }
 float fx_delay_fb(void) { return dly.regen_to; }
 
@@ -432,7 +431,7 @@ void fx_eq_curve(float *db, int n)
 {
     int i;
     for (i = 0; i < n; i++)
-        db[i] = mbus_eq_db(&mb, 20.0f * fm_exp2f((float)i * (9.9658f / (float)(n > 1 ? n - 1 : 1))));
+        db[i] = mbus_eq_db(&mb, 20.0f * bm_exp2((float)i * (9.9658f / (float)(n > 1 ? n - 1 : 1))));
 }
 void fx_meter(int on) { mbus_meter_on(&mb, on); }
 float fx_lufs(int momentary) { return mbus_lufs(&mb, momentary); }

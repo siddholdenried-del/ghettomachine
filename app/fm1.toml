@@ -5,9 +5,10 @@ usb_manufacturer = "BongTech"
 usb_product = "GhettoMachine FM-1"   # (at most 31 characters; "FM-1" in it: fm1-base's tools find it by that)
 o2 = ["dsp/drums.c", "dsp/drum909.c", "dsp/drum808.c", "dsp/synth.c", "dsp/color.c", "dsp/fx.c", "dsp/bongfx.c", "dsp/master.c", "dsp/mbus.c", "dsp/uimath.c",
       "v3/kit.c", "v3/kit_math.c", "v3/shells.c", "v3/metal.c", "v3/perc.c", "v3/drum_bus.c", "v3/macro.c", "v3/presets.c", "v3/trial.c"]   # the engines at -O2, each its own unit
-gen = ["tools/gen_drum_samples.py {gen}/x0x_drum_samples.h",   # the 909 cymbals (mu-law) and the pot tables
+gen = ["tools/gen_drum_samples.py {gen}/x0x_drum_samples.h",   # host-only 909 reference assets and pot tables
        "tools/gen_bongsynth_tables.py {gen}/bongsynth_tables.h",    # original BongSynth pitch/filter/sine
        "tools/gen_bongsynth_waves.py {gen}/bongsynth_waves.h", # original saw banks
+       "tools/gen_bongmaster_tables.py {gen}/bongmaster_tanh_table.h", # original tape sigmoid
        "tools/gen_logo.py {gen}/logo.h",                        # the boot screen's logo (Sedgwick Ave Display, OFL)
        "tools/gen_mono.py {gen}/mono_font.h"]                   # the monospace faces (IBM Plex Mono, OFL)
 words = "words.tsv"
@@ -25,12 +26,12 @@ companion = true              # the project file (plat_file_*); no files of the 
 usb_host = true                # explicit SETUP K3; boot always computer/device
 usb_audio_channels = 10        # USB audio in: the master on 1-2, then each track alone (the stems: drums 3-4, T2 5-6, T3 7-8, T4 9-10)
 # the site and firmware.json
-tagline = "a 4-track groovebox for the FM-1: an 808 / 909 drum track and three instrument tracks"
+tagline = "a four-track FM-1 groovebox: BongDrums and three BongSynth tracks"
 repo = "https://github.com/siddholdenried-del/ghettomachine"
 licence = "GPL-3.0-only"
-credits = "Built on fm1-base and felucca-bsp (MPL-2.0); original BongSynth voice core; the 909 and 808 engines from X0X by Charles Vestal (GPL-3.0), after 9W9 and 8W8 by athousanddetails; the 909 cymbals from ER-99 by Matthew Cieplak (GPL-3.0); the reverb, delay and master from X0X (GPL-3.0), after 9W9; the logo in Sedgwick Ave Display by The Sedgwick Ave Project Authors (SIL OFL 1.1)."
+credits = "Original BongDrums, BongSynth and BongMaster stages. Built on fm1-base and felucca-bsp (MPL-2.0); X0X by Charles Vestal (GPL-3.0), 9W9 and 8W8 by athousanddetails, and ER-99 by Matthew Cieplak (GPL-3.0) are credited for legacy reference code and shared firmware support where retained; the logo uses Sedgwick Ave Display (SIL OFL 1.1)."
 author = ""
-description = "An 808 / 909 drum track with per-pad editing and per-pattern mutes, and three instrument tracks (mono or poly synths)."
+description = "An original synthesized drum track with 808/909-inspired recipes, per-pad editing and per-pattern mutes, plus three mono/poly BongSynth tracks."
 tags = ["drum-machine", "groovebox"]
 install = ""
 site = "https://ghettomachine.bongcult.com"

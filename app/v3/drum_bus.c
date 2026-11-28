@@ -1,9 +1,6 @@
-#include "freestanding.h"
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The board's drum909.c defines the shared x0x curve tables. */
-#ifndef FM1_EXTERNAL_DRUM_TABLES
-#define FM1_EXTERNAL_DRUM_TABLES 1
-#endif
+#include "freestanding.h"
+#include "drum_bus_math.h"
 #include "drum_bus.h"
 #include "kit.h"
 #include "macro.h"
@@ -12,7 +9,7 @@ BusMix bus_default_mix(void)
 {
     static const float reverb[BUS_PADS] = {.10f,.65f,.68f,.38f,.43f,.48f,.16f,.30f,.45f,.46f,.48f};
     static const float delay[BUS_PADS]  = {.06f,.27f,.34f,.22f,.30f,.38f,.12f,.23f,.30f,.56f,.61f};
-    BusMix m = {0};
+    BusMix m = { .bus = {0} };
     m.bus.level = 1;
     m.bus.reverb_send = .34f;
     m.bus.delay_send = .22f;
@@ -46,10 +43,15 @@ static void balance(float pan, float level, float *l, float *r)
     if (pan < -1) pan = -1;
     if (pan > 1) pan = 1;
     int pot = (int)(64.f + pan * (pan < 0.f ? 64.f : 63.f) + .5f);
-    x0x_pan_gains(pot, l, r);
-    float gain = kit_unit(level);
-    *l *= gain;
-    *r *= gain;
+    /* Keep the pad and bus detent positions. The near channel is full
+       level; the far channel fades along the kit oscillator's quarter sine. */
+    float gain = kit_unit(level), far = gain;
+    if (pot < 64)
+        far *= kit_sine((uint32_t)pot << 24);
+    else if (pot > 64)
+        far *= kit_sine((127u - (uint32_t)pot) * 17043521u); /* floor(2^30/63) */
+    *l = pot > 64 ? far : gain;
+    *r = pot < 64 ? far : gain;
 }
 
 static float setting(float x, float low, float high, float fallback)
@@ -73,19 +75,19 @@ static float stereo_peak(float l, float r)
 /* Positive reduction, before make-up or the transient shaper. */
 static float reduction_db(float gain)
 {
-    return gain < 1.f ? -6.02059991f * fm_log2f(gain) : 0.f;
+    return gain < 1.f ? -6.02059991f * drum_log2(gain) : 0.f;
 }
 
 /* A stereo-linked feed-forward peak detector and a hard knee. For steady
    inputs above threshold, output dB changes by input dB divided by ratio. */
 static float compress(DrumBus *b, const BusPatch *p, float *l, float *r, unsigned n)
 {
-    float threshold = fm_db2lin(setting(p->threshold_db,-36,0,-17));
+    float threshold = drum_db2lin(setting(p->threshold_db,-36,0,-17));
     float ratio = setting(p->ratio,1,12,2.5f);
     float slope = 1.f/ratio - 1.f;
     float attack = slew(setting(p->attack_ms,.2f,60,14));
     float release = slew(setting(p->release_ms,20,500,115));
-    float makeup = fm_db2lin(setting(p->makeup_db,0,12,0));
+    float makeup = drum_db2lin(setting(p->makeup_db,0,12,0));
     float inv_threshold = 1.f/threshold;
     float env = b->comp_env, lowest = 1.f;
     for (unsigned i=0; i<n; ++i) {
@@ -93,7 +95,7 @@ static float compress(DrumBus *b, const BusPatch *p, float *l, float *r, unsigne
         env += (peak > env ? attack : release) * (peak-env);
         float gain = 1.f;
         if (env > threshold && ratio > 1.f) {
-            gain = fm_exp2f(slope * fm_log2f(env*inv_threshold));
+            gain = drum_exp2(slope * drum_log2(env*inv_threshold));
             if (gain < lowest) lowest = gain;
         }
         l[i] *= gain*makeup;
@@ -262,7 +264,7 @@ void drum_bus_limit_final(DrumBus *b, const BusMix *m, float *l, float *r, unsig
         b->limiter_gr_db = 0.f;
         return;
     }
-    float ceiling = fm_db2lin(setting(m->bus.ceiling_db,-18,0,-5));
+    float ceiling = drum_db2lin(setting(m->bus.ceiling_db,-18,0,-5));
     float release = slew(setting(m->bus.limiter_release_ms,10,400,90));
     /* Store the distance from unity, which decays accurately even at a
        400 ms release. Adding tiny steps to a near-unity gain stalls. */
@@ -279,8 +281,9 @@ void drum_bus_limit_final(DrumBus *b, const BusMix *m, float *l, float *r, unsig
         if (gain < lowest) lowest = gain;
         /* The linked gain enforces the ceiling. Clamp the last rounding
            bit so no digital sample exceeds the configured magnitude. */
-        l[i] = fm_clampf(l[i]*gain,-ceiling,ceiling);
-        r[i] = fm_clampf(r[i]*gain,-ceiling,ceiling);
+        float left = l[i]*gain, right = r[i]*gain;
+        l[i] = left < -ceiling ? -ceiling : left > ceiling ? ceiling : left;
+        r[i] = right < -ceiling ? -ceiling : right > ceiling ? ceiling : right;
     }
     b->limiter_reduction = reduction;
     b->limiter_gr_db = reduction_db(lowest);

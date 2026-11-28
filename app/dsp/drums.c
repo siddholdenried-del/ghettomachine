@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* GhettoMachine: the drum track's two kits (see drums.h). */
 #include "drums.h"
-#include "drum909.h"
-#include "drum808.h"
+#include "drums_legacy_ids.h"
 
 #ifdef PLAT_HOST
+#include "drum909.h"
+#include "drum808.h"
 static drum909_t d909;
 static drum808_t d808;
 static float k8_l[DRUMS_MAX_BLOCK], k8_r[DRUMS_MAX_BLOCK], k8_rev[DRUMS_MAX_BLOCK], k8_dly[DRUMS_MAX_BLOCK];

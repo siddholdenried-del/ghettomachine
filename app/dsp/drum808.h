@@ -24,7 +24,7 @@
 #include <stdint.h>
 #include "x0x_param.h"
 
-enum { D8_BD, D8_SD, D8_LT, D8_MT, D8_HT, D8_RS, D8_CP, D8_CB, D8_CY, D8_OH, D8_CH, D8_NUM, D8_KIT = D8_NUM };
+#include "drums_legacy_ids.h"
 
 /* The velocity an UNACCENTED 808 hit corresponds to: 8W8's velocity line puts
  * the 4 V trigger floor (gain 1.0) at vel 1/1.992 with the kit's Accent pot at

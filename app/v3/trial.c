@@ -22,6 +22,7 @@
 #include "kit.h"
 #include "presets.h"
 #include "drum_bus.h"
+#include "drum_bus_math.h"
 #include "macro.h"
 
 /* Same declaration as fm1-base/include/plat.h. Pulling the full platform
@@ -74,7 +75,7 @@ static unsigned char lane_mute[KIT_PADS];
 
 static float db10_gain(int db10)
 {
-    return fm_exp2f((float)db10 * (0.1f * 0.16609640474f));   /* 10^(dB/20) = 2^(dB / 6.0206) */
+    return drum_exp2((float)db10 * (0.1f * 0.16609640474f));   /* 10^(dB/20) = 2^(dB / 6.0206) */
 }
 
 int trial_trim_db10(unsigned pad, unsigned recipe)
@@ -100,14 +101,14 @@ static void capture_shaping(unsigned i, const KitPatch *p)
     const float tone = p->tone[i], drive = p->drive[i];
     if (tone < 0.f) {                     /* low-pass 18 kHz -> 250 Hz */
         const float t = tone < -1.f ? 1.f : -tone;
-        const float hz = 18000.f * fm_exp2f(t * -6.16992500f);    /* (250 / 18000)^t */
+        const float hz = 18000.f * drum_exp2(t * -6.16992500f);    /* (250 / 18000)^t */
         shape[i].mode = -1;
-        shape[i].a = 1.f - fm_exp2f(-6.2831853f * hz / (float)KIT_RATE * 1.44269504f);
+        shape[i].a = 1.f - drum_exp2(-6.2831853f * hz / (float)KIT_RATE * 1.44269504f);
     } else if (tone > 0.f) {              /* high-pass 20 Hz -> 2.5 kHz */
         const float t = tone > 1.f ? 1.f : tone;
-        const float hz = 20.f * fm_exp2f(t * 6.96578428f);        /* (2500 / 20)^t */
+        const float hz = 20.f * drum_exp2(t * 6.96578428f);        /* (2500 / 20)^t */
         shape[i].mode = 1;
-        shape[i].a = fm_exp2f(-6.2831853f * hz / (float)KIT_RATE * 1.44269504f);
+        shape[i].a = drum_exp2(-6.2831853f * hz / (float)KIT_RATE * 1.44269504f);
     } else {
         shape[i].mode = 0;
     }
@@ -115,7 +116,7 @@ static void capture_shaping(unsigned i, const KitPatch *p)
         const float d = drive > 1.f ? 1.f : drive;
         shape[i].drive = 1;
         shape[i].gain = 1.f + 9.f * d;
-        shape[i].out = fm_exp2f(-0.6f * fm_log2f(shape[i].gain));  /* gain^-0.6 */
+        shape[i].out = drum_exp2(-0.6f * drum_log2(shape[i].gain));  /* gain^-0.6 */
     } else {
         shape[i].drive = 0;
     }
@@ -170,7 +171,7 @@ static void render_lanes(float *lanes[KIT_PADS], unsigned span)
         }
         if (shape[p].drive) {
             const float g = shape[p].gain, o = shape[p].out;
-            for (unsigned n = 0; n < span; ++n) x[n] = o * fm_tanhf(g * x[n]);
+            for (unsigned n = 0; n < span; ++n) x[n] = o * drum_tanh(g * x[n]);
         }
         if (trim_now[p] != trim_goal[p]) {   /* the trim (the bus applies trim_goal: drum_bus_render): only a change of
                                               * recipe is ramped here, from the old to the new, as a ratio to it */
@@ -221,7 +222,7 @@ int trial_lane_peak(unsigned pad)        /* a lane's peak out since last asked, 
     if (pad < 1 || pad > KIT_PADS) return -1;
     const float a = lane_pk[pad - 1];
     lane_pk[pad - 1] = 0.f;
-    return a > 1e-10f ? (int)(fm_log2f(a) * 6.0206f - .5f) : -200;
+    return a > 1e-10f ? (int)(drum_log2(a) * 6.0206f - .5f) : -200;
 }
 #endif
 
