@@ -405,6 +405,7 @@ typedef struct {
     /* 0.4: the 303's marks (SN_*) */
     uint8_t slide;                        /* slid into: with GLIDE at 0, it glides in SLIDE_GLIDE's time */
     uint8_t acc;                          /* accented: louder for the note */
+    uint8_t priority;                     /* allocation rank, held in the alignment byte before accenv */
     float accenv;                         /* the accent's filter sweep, 1 at the note, falling (ACC_FALL a block) */
     track_t pv;                           /* the engine's parameters for this voice alone (usep) */
 } vx_t;
@@ -801,41 +802,59 @@ static int pool_used(void)
     return n;
 }
 
-/* the voice to give up, of those the pool counts (not already shed): the quietest letting go, else the oldest, of
- * those not on track `except` (0: any) */
-static int voice_victim(int except)
+/* A MONO track claims its lead dynamically; an idle part never reserves
+ * a physical slot. Protect all mono voices from poly note-ons, and each
+ * track's lead from other tracks' unison extras. */
+enum { VOICE_POLY, VOICE_MONO_EXTRA, VOICE_MONO_LEAD };
+
+static int keep_stack(int i, int track, int width)
 {
-    int i, best = -1;
-    for (i = 0; i < NVOICE; i++)
-        if (vx[i].trk && !vx[i].choke && vx[i].trk != except && vx[i].astage == 3 &&
-            (best < 0 || vx[i].aenv < vx[best].aenv))
-            best = i;
-    if (best >= 0)
-        return best;
-    for (i = 0; i < NVOICE; i++)
-        if (vx[i].trk && !vx[i].choke && vx[i].trk != except &&
-            (best < 0 || (int32_t)(vv[i].age - vv[best].age) < 0))
-            best = i;
+    return track && vx[i].trk == track && vx[i].nuni == width && vx[i].priority != VOICE_POLY;
+}
+
+/* Within the allowed priority, prefer releases, then the quietest release,
+ * then the oldest note. Equal age stays at the first (lowest) slot. */
+static int voice_victim(int track, int width, int max_priority)
+{
+    int best = -1;
+    for (int i = 0; i < NVOICE; i++) {
+        const vx_t *x = &vx[i];
+        if (!x->trk || x->choke || x->priority > max_priority || keep_stack(i, track, width))
+            continue;
+        if (best >= 0) {
+            const vx_t *b = &vx[best];
+            if (x->priority > b->priority) continue;
+            if (x->priority == b->priority) {
+                int release = x->astage == 3, old_release = b->astage == 3;
+                if (release < old_release) continue;
+                if (release == old_release) {
+                    if (release && x->aenv > b->aenv) continue;
+                    if ((!release || x->aenv == b->aenv) &&
+                        (int32_t)(vv[i].age - vv[best].age) >= 0) continue;
+                }
+            }
+        }
+        best = i;
+    }
     return best;
 }
 
-/* a voice for a new note: a free one while the pool has room (0.5, the budgets: the pool is a count of voices
- * sounding, not the first `pool` slots, so shedding picks which voice goes); else the one to give up */
-static int voice_take(int except)
+/* While below the cap count, find a free slot, or reclaim a slot already
+ * fading after a previous cut. A poly retrigger cannot take a protected tail. */
+static int voice_take(int track, int width, int max_priority)
 {
-    int i;
     if (pool_used() < pool) {
-        for (i = 0; i < NVOICE; i++)
+        for (int i = 0; i < NVOICE; i++)
             if (!vx[i].trk)
                 return i;
-        for (i = 0; i < NVOICE; i++)      /* every slot taken, some by voices shed and fading: one of those */
-            if (vx[i].choke && vx[i].trk != except)
+        for (int i = 0; i < NVOICE; i++)
+            if (vx[i].choke && vx[i].priority <= max_priority && !keep_stack(i, track, width))
                 return i;
     }
-    return voice_victim(except);
+    return voice_victim(track, width, max_priority);
 }
 
-static void voice_start(int i, int t, int note, float vel, int32_t gate, int uni, int nuni, int glide)
+static void voice_start(int i, int t, int note, float vel, int32_t gate, int uni, int nuni, int glide, int priority)
 {
     voice_t *v = &vv[i];
     vx_t *x = &vx[i];
@@ -858,6 +877,7 @@ static void voice_start(int i, int t, int note, float vel, int32_t gate, int uni
     v->age = ++ages;
     x->trk = (uint8_t)t;
     x->choke = 0;
+    x->priority = (uint8_t)priority;
     x->held = (uint8_t)(gate < 0);
     x->gate = gate < 0 ? 0 : gate > 0 ? gate : 1;
     x->uni = (uint8_t)uni;
@@ -902,7 +922,7 @@ static void poly_on(int t, int note, float vel, int32_t gate)
 {
     int i, n = 0, cap = clamp(tk[t].v[SP_VOICES], 1, 8), same = -1, oldest = -1;
     for (i = 0; i < NVOICE; i++) {
-        if (vx[i].trk != t || !vx[i].astage)
+        if (vx[i].trk != t || !vx[i].astage || vx[i].choke || vx[i].priority != VOICE_POLY)
             continue;
         if (vv[i].note == note)
             same = i;
@@ -917,9 +937,9 @@ static void poly_on(int t, int note, float vel, int32_t gate)
     else if (n >= cap)                    /* the track's cap: its oldest note gives way */
         i = oldest;
     else
-        i = voice_take(0);
+        i = voice_take(0, 0, VOICE_POLY);
     if (i >= 0)
-        voice_start(i, t, note, vel, gate, 0, 1, 0);
+        voice_start(i, t, note, vel, gate, 0, 1, 0, VOICE_POLY);
 }
 
 static void mono_on(int t, int note, float vel, int32_t gate)
@@ -928,13 +948,16 @@ static void mono_on(int t, int note, float vel, int32_t gate)
     int glide = tk[t].v[SP_GLIDE] != 0;
     for (i = 0; i < NVOICE; i++) {
         vx_t *x = &vx[i];
-        if (x->trk != t || !x->astage)
+        if (x->trk != t || !x->astage || x->choke)
             continue;
-        if (x->nuni == U && x->uni < U && have[x->uni] < 0) {
+        if (x->priority != VOICE_POLY && x->nuni == U && x->uni < U && have[x->uni] < 0) {
             have[x->uni] = i;
             gated |= x->astage < 3;
         } else {
-            rel(i);                       /* a voice of another stack size: lets go */
+            // A previous stack that no longer represents the held note
+            // lets go; its lead is no longer a reservation.
+            if (x->priority == VOICE_MONO_LEAD) x->priority = VOICE_MONO_EXTRA;
+            rel(i);
         }
     }
     for (u = 0; u < U; u++) {
@@ -944,9 +967,10 @@ static void mono_on(int t, int note, float vel, int32_t gate)
             continue;
         }
         if (i < 0)
-            i = voice_take(t);
+            i = voice_take(t, U, u ? VOICE_POLY : VOICE_MONO_EXTRA);
         if (i >= 0)                       /* (LEGATO SLIDE: a note not tied starts where it is, as a 303's) */
-            voice_start(i, t, note, vel, gate, u, U, glide && tk[t].v[SP_LEGATO] != 2);
+            voice_start(i, t, note, vel, gate, u, U, glide && tk[t].v[SP_LEGATO] != 2,
+                        u ? VOICE_MONO_EXTRA : VOICE_MONO_LEAD);
     }
 }
 
@@ -977,7 +1001,8 @@ static int slide_to(int t, int note, int32_t gate, int mono)
 {
     int i, n = 0, newest = -1;
     for (i = 0; i < NVOICE; i++) {
-        if (vx[i].trk != t || !vx[i].astage || vx[i].astage >= 3)
+        if (vx[i].trk != t || !vx[i].astage || vx[i].astage >= 3 || vx[i].choke ||
+            (vx[i].priority != VOICE_POLY) != (mono != 0))
             continue;
         if (mono) {
             retarget(i, note, gate, 1);
@@ -1027,7 +1052,8 @@ void syn_note_off(int t, int note)
         if (tk[t].nstack) {               /* back down to the key below, tied */
             top = tk[t].stack[tk[t].nstack - 1];
             for (i = 0; i < NVOICE; i++)
-                if (vx[i].trk == t && vx[i].held && vx[i].astage < 3)
+                if (vx[i].trk == t && vx[i].held && vx[i].astage < 3 && !vx[i].choke &&
+                    vx[i].priority != VOICE_POLY)
                     retarget(i, top, -1, tk[t].v[SP_GLIDE] != 0);
             return;
         }
@@ -1060,13 +1086,14 @@ void syn_kill(void)
         tk[i].nstack = 0;
 }
 
-/* the voices that may sound. Over it, the quietest letting go, then the oldest, are shed: let go and faded out in
- * about 10 ms whatever their release (a pad's long release kept a shed voice rendering for seconds) */
+/* Reduce the audible allocation to the governor's cap: poly first, then
+ * mono extras, then leads only if the cap demands it. All cuts retain
+ * the existing ~10 ms fade; priority cannot bypass the deadline guard. */
 void syn_pool(int n)
 {
     int i;
     pool = clamp(n, 1, NVOICE);
-    while (pool_used() > pool && (i = voice_victim(0)) >= 0) {
+    while (pool_used() > pool && (i = voice_victim(0, 0, VOICE_MONO_LEAD)) >= 0) {
         rel(i);
         vx[i].astage = vx[i].fstage = vx[i].mstage = 3;
         vx[i].choke = 1;
