@@ -5,7 +5,7 @@
  * T1 is the drum track, X0X-style: two kits (909 / 808, PRESETS), 11 pads on the black keys, accents (SEQ held +
  * steps), per-pad editing (EDIT), per-step chance (a step held + SELECT) and locks (EDIT, a step held + a knob), and a
  * MUTE page (ENV) whose mutes belong to the pattern.
- * T2..T4 are instrument tracks. Each has a TYPE: MONO or POLY, both playing the synth (dsp/synth.h: Felucca's ANALOG
+ * T2..T4 are instrument tracks. Each has a TYPE: MONO or POLY, both playing the synth (dsp/synth.h: BongSynth
  * voice, 16 voices shared, on both cores; the SAMPLER type went in 0.5). A step holds a chord of up to 4 notes, a velocity, a gate
  * and a chance. The KEYS page plays them from all 27 keys; REC records them, live while playing (to the nearest
  * step) or step by step while stopped (a chord per step, the cursor moving on when the keys are let go).

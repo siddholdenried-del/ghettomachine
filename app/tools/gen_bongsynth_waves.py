@@ -4,8 +4,8 @@ import math
 import sys
 from pathlib import Path
 
-out = ['/* Generated from gen_wavetable_trial.py; original BongSynth audition. */',
-       'static const int16_t wt_saws[9][512] = {']
+out = ['/* Generated from gen_bongsynth_waves.py; original BongSynth audition. */',
+       'static const int16_t bs_saws[9][512] = {']
 for bank in range(9):
     n = max(1, min(160, 15500 // (55 << bank)))
     v = [round(-17650*sum(math.sin(2*math.pi*i*h/512)*math.cos(.5*math.pi*h/(n+1))/h
@@ -13,7 +13,7 @@ for bank in range(9):
     out.append('    {')
     out.extend('        '+', '.join(map(str,v[i:i+16]))+',' for i in range(0,512,16))
     out.append('    },')
-out += ['};', 'static const int16_t wt_acid_sat[129] = {']
+out += ['};', 'static const int16_t bs_acid_sat[129] = {']
 v = [round((i*512)/(1 + 0.63*(i*512/32768))) for i in range(129)]
 out.extend('    '+', '.join(map(str,v[i:i+16]))+',' for i in range(0,129,16))
 out.append('};')

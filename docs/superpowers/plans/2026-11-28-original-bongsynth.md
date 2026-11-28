@@ -1,0 +1,6 @@
+# Original BongSynth voice core
+1. Fail an independent host build that omits the Felucca voice subtree and its generator. Preserve the exact parameter, modulation and project contracts in synth.h.
+2. Write one original synthesis path: retain the proven bandlimited saw and displaced pulse, fill out the other waves, sine phase modulation and ring, bounded noise, drive and shaping. Generate pitch, oscillator and filter math tables from equations, not imported data. Delete the fallback and copied coefficient generator; track source provenance. Do not change the FM-1 platform/BSP.
+3. Run the independence gate and spectral/behavior assertions with address/UB sanitizers. Test every factory preset and arbitrary legal knob combinations. Capture matched Acid/PWM/PM Bell audio; never claim the new patches sound better before listening.
+4. Build production firmware with unchanged project format. Compare static sections, flash and RAM ceilings. If owner device is idle and USB stable, run a no-SAVE mixed benchmark with stems, both cores and rollback available, reporting time, late blocks and voice shedding. Do not confuse a host result with device results.
+5. Port the same verified core to the browser and plug-in rather than fork DSP. Review preset provenance and third-party components separately before release claims.

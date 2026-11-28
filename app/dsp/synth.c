@@ -1,37 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* GhettoMachine: the instrument tracks' synth (see synth.h).
- *
- * The voice is Felucca-Engines' ANALOG (MIT, Leo Kuroshita / Hügelton Instruments: dsp/felucca/, built as the engines
- * ask, in one unit with their host; eng_analog.c gained a sub level and an interval for OSC 2). The host around it, the
- * envelopes, glide, unison, the note stack, the caps and the pool, is GhettoMachine's. The factory sounds are after
- * Felucca's ANALOG presets, retuned to this host's envelope times. */
-#define FM_ALWAYS_INLINE                  /* (code in RAM here: fastmath.h, gm_ram.h) */
+/* GhettoMachine instrument host: note allocation, envelopes, modulation,
+ * dual-core scheduling and mixing. The voice core is original BongSynth. */
 #include "synth.h"
-
-/* ---------------------------------------------- the engine, as it asks to be built --- */
+#include "gm_ram.h"
 #define NVOICE SYN_VOICES
 #define NPART SYN_TRACKS
-/* P_WAVE2 .. P_O2: GhettoMachine's synth update (eng_analog.c): OSC 2's wave (0 OSC 1's), FM, RING, the SHAPER (type,
- * amount, bias, PRE / POST) and OSC 2's pitch moved by the matrix (1/16 semitone; a voice's own, 0 in the track's) */
-enum { P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7, P_FTYPE, P_SUB, P_INTV, P_ATK, P_REL,
+enum { P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7, P_FTYPE, P_SUB, P_INTV,
        P_WAVE2, P_FM, P_RING, P_SHT, P_SHA, P_BIAS, P_SHPOS, P_O2, P_NUM };
-#include "felucca/felucca_engine.h"
-typedef struct track {
-    int16_t p[P_NUM];                     /* the engine's view of a track's sound (push below) */
-} track_t;
+typedef struct track { int16_t p[P_NUM]; } track_t;
 static track_t trk[NPART];
-/* GhettoMachine 0.5 (CPU): the voices run from RAM (gm_ram.h), out of the XIP cache's way, on both cores: the render
- * loops in RAM (FE_RAM: dsp.c), every helper they use inlined into them (FE_INLINE) */
-#include "gm_ram.h"
-#define FE_INLINE GM_INLINE
-#define FE_RAM GM_RAM
-#ifndef PLAT_HOST                         /* the engine's tables (sine, pitch, filter, tanh: 3.6 KB) in RAM too: the */
-#define FE_TAB static __attribute__((section(".data.fe_tab")))   /* voices read them every sample */
-#endif
-#include "fe_tables.h"
-#include "felucca/dsp.c"
-#include "felucca/eng_analog.c"
-#include "wavetable_trial.h"
+#include "bongsynth_voice.h"
 
 /* -------------------------------------------------------------------- parameters --- */
 static const char *const N_WAVE[] = {"SAW", "SQUARE", "TRI", "SINE", "PWM", "SYNC", "SUB"};
@@ -502,8 +480,6 @@ static void push(int t)                   /* the track's sound -> the engine's p
     p[P_FTYPE] = v[SP_FTYPE];
     p[P_SUB] = v[SP_SUB];
     p[P_INTV] = v[SP_INTV];
-    p[P_ATK] = v[SP_AA];
-    p[P_REL] = v[SP_AR];
     p[P_WAVE2] = v[SP_WAVE2];
     p[P_FM] = v[SP_FM];
     p[P_RING] = v[SP_RING];
@@ -633,36 +609,11 @@ void syn_set(int t, int id, int v)
     push(t);
 }
 
-#ifdef PLAT_HOST
-int syn_wavetable_trial_mode(int tr)
-{
-#ifndef GM_CLASSIC_VOICE_ONLY
-    return wt_mode(trk[tr].p, tk[tr].v[SP_LEGATO] == 2, trk[tr].p[P_E3]);
-#else
-    (void)tr;
-    return 0;
-#endif
-}
-#endif
-
-#ifdef GM_CLASSIC_VOICE_ONLY
-GM_INLINE
-#else
-GM_RAM static __attribute__((noinline))
-#endif
-void render_voice(int i, int32_t *out)
+GM_RAM static __attribute__((noinline)) void render_voice(int i, int32_t *out)
 {
     int t = vx[i].trk;
-    const track_t *tp = vx[i].usep ? &vx[i].pv : &trk[t];   /* the matrix moved some of its parameters: its own */
-#ifndef GM_CLASSIC_VOICE_ONLY
-    int trial = wt_mode(tp->p, tk[t].v[SP_LEGATO] == 2, tp->p[P_E3]);
-    if (trial) {
-        GM_FAR(wt_render)((track_t *)tp, &vv[i], out, &vx[i].m, trial);
-        return;
-    }
-#endif
-    analog_render((track_t *)tp, &vv[i], out, SYN_CTL, &vx[i].m);   /* (ENG_ANALOG.render, called directly: RAM code
-                                                                     * calls no pointer) */
+    const track_t *tp = vx[i].usep ? &vx[i].pv : &trk[t];
+    GM_FAR(bs_render)(tp, &vv[i], out, &vx[i].m, tk[t].v[SP_LEGATO] == 2);
 }
 
 void syn_perform(int t, int cut, float rev, float dly, int oct)
@@ -838,7 +789,6 @@ static void rel(int i)                    /* a voice lets go */
         vx[i].astage = vx[i].fstage = vx[i].mstage = 3;
         vx[i].held = 0;
         vx[i].gate = 0;
-        vv[i].gate = 0;
     }
 }
 
@@ -891,8 +841,6 @@ static void voice_start(int i, int t, int note, float vel, int32_t gate, int uni
     vx_t *x = &vx[i];
     const int8_t *s = tk[t].v;
     int sounding = x->trk == t && x->astage;   /* the track's own voice, still sounding: phases and filter go on */
-    uint32_t ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2];
-    int32_t s0 = v->s[0], s1 = v->s[1];
     float spread, pan;
     if (!sounding) {                      /* the engine wants a new voice's state zero */
         uint32_t k;
@@ -907,18 +855,7 @@ static void voice_start(int i, int t, int note, float vel, int32_t gate, int uni
         x->l2rate = 0.0f;
     }
     v->note = (uint8_t)note;
-    v->vel = (uint8_t)(vel * 127.0f);
-    v->gate = 1;
-    v->active = 1;
     v->age = ++ages;
-    ENG_ANALOG.note_on(&trk[t], v);
-    if (sounding) {                       /* engine_t.keep: the phases and the filter (s[0], s[1]) */
-        v->ph[0] = ph0;
-        v->ph[1] = ph1;
-        v->ph[2] = ph2;
-        v->s[0] = s0;
-        v->s[1] = s1;
-    }
     x->trk = (uint8_t)t;
     x->choke = 0;
     x->held = (uint8_t)(gate < 0);
@@ -1118,7 +1055,6 @@ void syn_kill(void)
     for (i = 0; i < NVOICE; i++) {
         vx[i].trk = 0;
         vx[i].astage = vx[i].fstage = vx[i].mstage = 0;
-        vv[i].active = 0;
     }
     for (i = 0; i < SYN_TRACKS; i++)
         tk[i].nstack = 0;
@@ -1273,7 +1209,6 @@ void syn_prepare(void)
         if (x->astage == 3 && x->aenv < 0.0003f) {   /* faded out: free */
             x->trk = 0;
             x->astage = x->fstage = x->mstage = 0;
-            v->active = 0;
             continue;
         }
         x->fenv = env_step(&x->fstage, x->fenv, s, SP_FA, SP_FD, SP_FS, SP_FR);
@@ -1326,7 +1261,6 @@ void syn_prepare(void)
         inc = pitch_inc((uint32_t)p16);
         if (mfine)
             inc += (uint32_t)((int32_t)(inc >> 12) * mfine);
-        v->pitch16 = v->pitch_cur = p16;
         x->m.inc = inc;
         x->m.pitch16 = p16;
         x->m.fine = mfine;
@@ -1398,8 +1332,6 @@ void syn_prepare(void)
 #undef MV
             x->usep = 1;
         }
-        x->m.envq15 = (int32_t)(x->aenv * 32767.0f);
-        v->env = (int32_t)(x->aenv * 16777216.0f);
         deal += split_q8;                 /* (the first core's when the deal reaches a whole voice) */
         h = deal >= 256 ? 0 : 1;
         if (!h)
@@ -1437,7 +1369,7 @@ GM_RAM void syn_half(uint32_t h)
             for (k = 0; k < SYN_CTL; k++)
                 tmp[k] = 0;
             render_voice(i, tmp);
-            for (k = 0; k < SYN_CTL; k++) {   /* (mulq15's result, without its overflow: a loud voice passes 2^16) */
+            for (k = 0; k < SYN_CTL; k++) {   /* (a loud voice can exceed 16 bits) */
                 l[k] += mulq16(tmp[k], (uint32_t)gl << 1);
                 r[k] += mulq16(tmp[k], (uint32_t)gr << 1);
             }
@@ -1461,7 +1393,6 @@ void syn_cut_track(int t)
         if (vx[i].trk == t) {
             vx[i].trk = 0;
             vx[i].astage = vx[i].fstage = vx[i].mstage = 0;
-            vv[i].active = 0;
         }
     tk[t].nstack = 0;
     used_m[0][t] = used_m[1][t] = used_lr[0][t] = used_lr[1][t] = 0;

@@ -1,15 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* GhettoMachine: the instrument tracks' synth (PLAN.md, phase 2). Felucca-Engines' ANALOG voice (MIT, dsp/felucca/: two
- * band-limited oscillators, a sub, noise, drive and a trapezoidal state-variable filter) played by a host of our own:
- * a pool of 16 voices shared by T2..T4, an amp and a filter ADSR, glide, unison, a mono note stack with legato, voice
- * caps and stealing, and a pool size the app lowers when the CPU is short (shedding).
+/* GhettoMachine instrument tracks: BongSynth, an original bandlimited
+ * dual oscillator voice. A 16-voice pool shared by T2..T4 handles ADSRs,
+ * glide, unison, legato, voice stealing and CPU load-shedding.
  *
  * Tracks are the app's numbers, 1..3 (0, the drums, never plays here).
  * Rendering is in blocks of SYN_CTL samples: syn_prepare (the control tick: envelopes, glide, each voice's block
  * modulation; it also deals the voices into two halves), syn_half(0) and syn_half(1) (either core: each renders its
  * half into its own buffers), then syn_mix. Everything else runs between blocks: the audio interrupt, or the main loop
  * inside plat_lock().
- * This unit is compiled on its own (fm1.toml o2): the engine's dsp.c and the platform's headers never meet. */
+ * This unit is compiled on its own (fm1.toml o2): voice DSP and platform headers stay separate. */
 #pragma once
 #include <stdint.h>
 

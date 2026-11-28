@@ -46,7 +46,7 @@ M4 on most entries is the preset’s level trim programmed in MOD 6. Leave it at
 
 This is a private source candidate, not a new download, live browser release, or physically tested FM-1 build. Project format remains 5: original factory IDs are 0–23, USER IDs are 24–39, new factory IDs are 40–60. Older builds do not know the new names; keep a backup before using an older editor to reopen and resave a project containing them.
 
-After the standard host build (which generates `app/build/gen/fe_tables.h`):
+After the standard host build (which generates `app/build/gen/bongsynth_tables.h`):
 
 ```sh
 mkdir -p app/build/preset-qa

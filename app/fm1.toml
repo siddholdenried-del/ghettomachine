@@ -6,7 +6,8 @@ usb_product = "GhettoMachine FM-1"   # (at most 31 characters; "FM-1" in it: fm1
 o2 = ["dsp/drums.c", "dsp/drum909.c", "dsp/drum808.c", "dsp/synth.c", "dsp/color.c", "dsp/fx.c", "dsp/bongfx.c", "dsp/master.c", "dsp/mbus.c", "dsp/uimath.c",
       "v3/kit.c", "v3/kit_math.c", "v3/shells.c", "v3/metal.c", "v3/perc.c", "v3/drum_bus.c", "v3/macro.c", "v3/presets.c", "v3/trial.c"]   # the engines at -O2, each its own unit
 gen = ["tools/gen_drum_samples.py {gen}/x0x_drum_samples.h",   # the 909 cymbals (mu-law) and the pot tables
-       "tools/gen_engine_tables.py {gen}/fe_tables.h",          # Felucca-Engines' tables (the synth voice)
+       "tools/gen_bongsynth_tables.py {gen}/bongsynth_tables.h",    # original BongSynth pitch/filter/sine
+       "tools/gen_bongsynth_waves.py {gen}/bongsynth_waves.h", # original saw banks
        "tools/gen_logo.py {gen}/logo.h",                        # the boot screen's logo (Sedgwick Ave Display, OFL)
        "tools/gen_mono.py {gen}/mono_font.h"]                   # the monospace faces (IBM Plex Mono, OFL)
 words = "words.tsv"
@@ -27,7 +28,7 @@ usb_audio_channels = 10        # USB audio in: the master on 1-2, then each trac
 tagline = "a 4-track groovebox for the FM-1: an 808 / 909 drum track and three instrument tracks"
 repo = "https://github.com/siddholdenried-del/ghettomachine"
 licence = "GPL-3.0-only"
-credits = "Built on fm1-base and felucca-bsp (MPL-2.0); the synth voice from Felucca-Engines by Leo Kuroshita, Hügelton Instruments (MIT); the 909 and 808 engines from X0X by Charles Vestal (GPL-3.0), after 9W9 and 8W8 by athousanddetails; the 909 cymbals from ER-99 by Matthew Cieplak (GPL-3.0); the reverb, delay and master from X0X (GPL-3.0), after 9W9; the logo in Sedgwick Ave Display by The Sedgwick Ave Project Authors (SIL OFL 1.1)."
+credits = "Built on fm1-base and felucca-bsp (MPL-2.0); original BongSynth voice core; the 909 and 808 engines from X0X by Charles Vestal (GPL-3.0), after 9W9 and 8W8 by athousanddetails; the 909 cymbals from ER-99 by Matthew Cieplak (GPL-3.0); the reverb, delay and master from X0X (GPL-3.0), after 9W9; the logo in Sedgwick Ave Display by The Sedgwick Ave Project Authors (SIL OFL 1.1)."
 author = ""
 description = "An 808 / 909 drum track with per-pad editing and per-pattern mutes, and three instrument tracks (mono or poly synths)."
 tags = ["drum-machine", "groovebox"]
