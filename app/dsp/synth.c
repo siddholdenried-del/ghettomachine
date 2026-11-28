@@ -295,9 +295,9 @@ static const uint8_t PRESET_COLOR[] = {
 #include "preset_table.inc"
 };
 #undef ENTRY
-_Static_assert(NPRESETS == SYN_FACTORY_LEGACY_COUNT + SYN_MOTOR_CITY_COUNT + SYN_NEW_BANKS * SYN_BANK_SIZE, "129 factory sounds: the banks' places");
+_Static_assert(NPRESETS == SYN_FACTORY_COUNT, "factory catalog size");
 #include "preset_legacy.inc"
-_Static_assert(sizeof LEGACY_TRIM == NPRESETS && sizeof LEGACY_NAME / sizeof LEGACY_NAME[0] == NPRESETS, "the first set's names and trims");
+_Static_assert(sizeof LEGACY_TRIM == SYN_FACTORY_V05_COUNT && sizeof LEGACY_NAME / sizeof LEGACY_NAME[0] == SYN_FACTORY_V05_COUNT, "the first set's names and trims");
 #ifdef PLAT_HOST
 #include <stdlib.h>
 static int old_set(void)
@@ -311,8 +311,8 @@ static int old_set(void)
 #define old_set() 0
 #endif
 int syn_old_presets(void) { return old_set(); }
-const char *syn_legacy_name(int i) { return i >= 0 && i < NPRESETS ? LEGACY_NAME[i] : ""; }
-int syn_legacy_trim(int i) { return i >= 0 && i < NPRESETS ? LEGACY_TRIM[i] : 0; }
+const char *syn_legacy_name(int i) { return i >= 0 && i < SYN_FACTORY_V05_COUNT ? LEGACY_NAME[i] : ""; }
+int syn_legacy_trim(int i) { return i >= 0 && i < SYN_FACTORY_V05_COUNT ? LEGACY_TRIM[i] : 0; }
 
 #ifdef PLAT_HOST
 #define ENTRY(name,mono,color,vals,ext) SYN_PRESET_COLOR_##color,
@@ -324,14 +324,14 @@ static const uint8_t OLD_COLOR[] = {
 };
 #undef ENTRY
 #define OLD_FACTORY_TOTAL (SYN_FACTORY_LEGACY_COUNT + SYN_MOTOR_CITY_COUNT)
-_Static_assert(sizeof PRESETS_OLD / sizeof PRESETS_OLD[0] == NPRESETS && sizeof OLD_COLOR == SYN_NEW_BANKS * SYN_BANK_SIZE, "the first set: 129 too");
+_Static_assert(sizeof PRESETS_OLD / sizeof PRESETS_OLD[0] == SYN_FACTORY_V05_COUNT && sizeof OLD_COLOR == SYN_NEW_BANKS * SYN_BANK_SIZE, "the first set: 129 too");
 #define TABLE (old_set() ? PRESETS_OLD : PRESETS)
 #else
 #define TABLE PRESETS
 #endif
 int syn_preset_color(int i)
 {
-    if (i < 0 || i >= NPRESETS)
+    if (i < 0 || i >= syn_presets())
         return SYN_PRESET_COLOR_KEEP;
 #ifdef PLAT_HOST
     if (old_set())
@@ -340,8 +340,8 @@ int syn_preset_color(int i)
     return PRESET_COLOR[i];
 }
 
-int syn_presets(void) { return NPRESETS; }
-const char *syn_preset_name(int i) { return i >= 0 && i < NPRESETS ? TABLE[i].name : ""; }
+int syn_presets(void) { return old_set() ? SYN_FACTORY_V05_COUNT : NPRESETS; }
+const char *syn_preset_name(int i) { return i >= 0 && i < syn_presets() ? TABLE[i].name : ""; }
 void syn_defaults(int8_t *v, int from)
 {
     int k;
@@ -364,7 +364,7 @@ int syn_preset(int i, int8_t *v)
 {
     const int8_t *e;
     int k;
-    if (i < 0 || i >= NPRESETS)
+    if (i < 0 || i >= syn_presets())
         i = 0;
     for (k = 0; k < SP_NUM_V1; k++)
         v[k] = TABLE[i].v[k];

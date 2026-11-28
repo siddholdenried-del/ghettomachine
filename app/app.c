@@ -118,7 +118,8 @@ enum { XL_LRATE, XL_LDEPTH, XL_ARATE, XL_AGATE, XL_NUM };
 #define PRESET_USER_FIRST SYN_FACTORY_LEGACY_COUNT
 #define PRESET_NEW_FIRST (PRESET_USER_FIRST + NUSER)
 #define PRESET_EXTRA_FIRST (PRESET_NEW_FIRST + SYN_MOTOR_CITY_COUNT)
-#define PRESET_LIMIT (PRESET_EXTRA_FIRST + SYN_NEW_BANKS * SYN_BANK_SIZE)
+#define PRESET_V05_LIMIT (SYN_FACTORY_V05_COUNT + NUSER)
+#define PRESET_LIMIT (SYN_FACTORY_COUNT + NUSER)
 _Static_assert(PRESET_LIMIT <= 256, "project and per-pattern preset IDs are unsigned bytes");
 static int user_preset_slot(int id) { return id >= PRESET_USER_FIRST && id < PRESET_NEW_FIRST ? id - PRESET_USER_FIRST : -1; }
 static int factory_preset_index(int id) { return id >= PRESET_NEW_FIRST ? id - NUSER : id; }
@@ -6665,13 +6666,17 @@ static void preset_bank_turn(int32_t e)
 {
     static const uint16_t START[] = {0, PRESET_USER_FIRST, PRESET_NEW_FIRST, PRESET_EXTRA_FIRST,
         PRESET_EXTRA_FIRST + SYN_BANK_SIZE, PRESET_EXTRA_FIRST + 2 * SYN_BANK_SIZE,
-        PRESET_EXTRA_FIRST + 3 * SYN_BANK_SIZE, PRESET_LIMIT};
+        PRESET_EXTRA_FIRST + 3 * SYN_BANK_SIZE, PRESET_V05_LIMIT,
+        PRESET_V05_LIMIT + 24, PRESET_V05_LIMIT + 42, PRESET_V05_LIMIT + 66,
+        PRESET_V05_LIMIT + 87, PRESET_LIMIT};
     static const char *const NAME1[] = {"ORIGINAL", "USER SOUNDS", "MOTOR CITY", "AFTER HOURS",
         "MACHINE FUNK", "WAREHOUSE", "DUB / BROKEN"};
     /* (0.5, the second set) the banks are kinds of sound: SEL + PRESETS steps from one kind to the next */
-    static const char *const NAME2[] = {"MONO BASS", "USER SOUNDS", "MONO LEAD", "POLY", "STAB", "HIT", "DRUM"};
+    static const char *const NAME2[] = {"MONO BASS", "USER SOUNDS", "MONO LEAD", "POLY", "STAB", "HIT", "DRUM",
+        "ACID AND SUB", "ELECTRO LEAD", "PWM AND KEYS", "DETROIT DUB", "HITS AND FX"};
+    _Static_assert(sizeof START / sizeof START[0] == sizeof NAME2 / sizeof NAME2[0] + 1, "preset bank boundaries");
     const char *const *NAME = syn_old_presets() ? NAME1 : NAME2;
-    int tr = ui.trk, p = tset(tr)->preset, n = (int)(sizeof NAME1 / sizeof NAME1[0]);
+    int tr = ui.trk, p = tset(tr)->preset, n = syn_old_presets() ? (int)(sizeof NAME1 / sizeof NAME1[0]) : (int)(sizeof NAME2 / sizeof NAME2[0]);
     int bank = 0, start, direction = e < 0 ? -1 : 1;
     unsigned jumps = e < 0 ? 0u - (uint32_t)e : (uint32_t)e;
     while (bank < n - 1 && p >= START[bank + 1])

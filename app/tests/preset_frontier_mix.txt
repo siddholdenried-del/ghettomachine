@@ -1,0 +1,58 @@
+# presets: new
+# Representative expansion audition with the sequencer running on drums and nine synth voices from MIDI.
+# Host behavior only: this fixture does not measure the FM-1 CPU.
+wait 600
+turn ALGO 1
+wait 30
+press SEL
+wait 20
+turn PRESET 6
+wait 80
+release SEL
+expect preset2 145
+turn ALGO 1
+wait 30
+press SEL
+wait 20
+turn PRESET 6
+wait 80
+release SEL
+expect preset3 187
+turn ALGO 1
+wait 30
+press SEL
+wait 20
+turn PRESET 7
+wait 80
+release SEL
+expect preset4 211
+tap PLAY
+wait 350
+midi 91 24 73
+midi 92 30 73
+midi 92 33 6F
+midi 92 37 6B
+midi 92 3A 65
+midi 93 37 71
+midi 93 3A 6D
+midi 93 3E 68
+midi 93 41 63
+wait 200
+expect playing 1
+expect voices2 1
+expect voices3 4
+expect voices4 4
+listen
+where
+wait 100
+midi 81 24 00
+midi 82 30 00
+midi 82 33 00
+midi 82 37 00
+midi 82 3A 00
+midi 83 37 00
+midi 83 3A 00
+midi 83 3E 00
+midi 83 41 00
+tap PLAY
+wait 400
