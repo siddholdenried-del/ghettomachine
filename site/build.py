@@ -252,6 +252,7 @@ LANDING = """<div class="hero gm-home">
   </div>
   <p class="gm-home-print-credit">Field: <a href="https://www.gutenberg.org/ebooks/54969">John Tyndall, <i>Sound</i> (1902), fog-siren frontispiece</a>.</p>
   <div class="gm-home-entry"><p class="lede">GhettoMachine is BongWare custom firmware engineered by BongTech, part of <a href="https://bongcult.com/">BongCult</a>. Make a beat in the browser or look up the controls for the FM-1.</p>
+  <p><a href="/guide/setup/#hardware-install">FM-1 hardware preview &amp; download</a> · build 61E9523C</p>
   <div class="gm-actions" id="play">
     <a class="gm-button gm-primary" href="/guide/">Open the User Guide</a>
     <a class="gm-button" href="/emu/">Play in browser</a>

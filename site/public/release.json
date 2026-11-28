@@ -345,16 +345,16 @@
       "sha256": "9577a7b6e9c37da8acfa8dbbacf62ba6485157e975db15e36dd95c3340fcfdac"
     },
     "guide/setup/index.html": {
-      "bytes": 31585,
-      "sha256": "3e3709bc03a93df733dbbd5ad8fc723c4abeecf265414e42196bffb3c56b48d6"
+      "bytes": 31940,
+      "sha256": "650eaf22d0f5f541c69f9daec7cf22f1da3c052dfea3aef3ca9efdcee81382ad"
     },
     "guide/sounds/index.html": {
       "bytes": 27739,
       "sha256": "115d89ecdb605adbd92731d1c4e0f4d72596ca2f7583dcb2e06d0eb59c3d9f33"
     },
     "index.html": {
-      "bytes": 15012,
-      "sha256": "c31c0e2e33c0c2860e6fb893f4f15241e29259b0d0e54f54c5a647cbdfe60b10"
+      "bytes": 15121,
+      "sha256": "25644dfdbc4fe0e8bdb21365e2bd31b7207c2fb9e52f93edab28d082d2e52db9"
     },
     "technical/index.html": {
       "bytes": 75148,
