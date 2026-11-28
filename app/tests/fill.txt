@@ -42,13 +42,13 @@ wait 1060
 expect step 9
 # FILL held for 1.9 s: the drums on pattern 2's part (6 steps), their step there
 key 13 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 2
 expect len 6
 wait 1800
 expect step <6
 key 13 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 expect len 16
 # let go 2 s (16 steps, the clip's whole length) after the first look: the clip is on the same step again, as if

@@ -472,6 +472,16 @@ static struct {
 /* a held move's cutoff offset now and where it goes (syn_perform), 1/256 cutoff steps; slewed a control block at a time */
 static float pcut[SYN_TRACKS], pcut_to[SYN_TRACKS];
 static int32_t poct[SYN_TRACKS];         /* a held OCT move: the track's voices that many 1/16 semitones up / down */
+/* (0.5) the QUICK MIXER's synth FX held on a track (syn_fx: SFX_* bits), on the beat by the bar's place (syn_grid:
+ * sixteenths into the bar, and how many a control block goes). Worked out once a control block (syn_prepare): the
+ * gate's and the auto-pan's gains at the block's start and end (the mix ramps between them), the pitch move and the
+ * filter's offset; CRUSH is the mix's own (syn_mix_repack) */
+static uint8_t pfx[SYN_TRACKS];
+static float pfx_t[SYN_TRACKS];           /* sixteenths since the move began (PITCH DIVE, RISER) */
+static float pg[SYN_TRACKS][2], ppl[SYN_TRACKS][2], ppr[SYN_TRACKS][2];   /* gate, pan gains: this block, the next */
+static int32_t pmove[SYN_TRACKS];         /* PITCH DIVE / RISER: 1/16 semitones */
+static int32_t pwob[SYN_TRACKS];          /* WOBBLE / RISER: the cutoff's offset, 1/256 steps */
+static float g16, g16_inc = 16.0f * 120.0f / 240.0f / 44100.0f * (float)SYN_CTL;   /* the bar's place; per block */
 #define PF_CUT_STEP (96.0f * 256.0f / 40.0f)   /* the offset's slew a control block: 96 steps in about 29 ms */
 #define PF_SEND_STEP (1.0f / 24.0f)       /* a boost's a control block: all the way in about 17 ms, a sample at a time */
 #define PF_SEND_TOP 0.9f                  /* a boost's send: the track's own raised toward this */
@@ -581,6 +591,9 @@ void syn_init(void)
         mix[t].rb = mix[t].db = mix[t].rb_to = mix[t].db_to = 0.0f;
         pcut[t] = pcut_to[t] = 0.0f;
         poct[t] = 0;
+        pfx[t] = 0;
+        pmove[t] = pwob[t] = 0;
+        pg[t][0] = pg[t][1] = ppl[t][0] = ppl[t][1] = ppr[t][0] = ppr[t][1] = 1.0f;
         xm_scan(t);
         push(t);
     }
@@ -701,8 +714,71 @@ int syn_perform_now(int t, int what)       /* a held move now (the tests): 0 the
         return 0;
     if (what == 3)
         return (int)(poct[t] / 192);
+    if (what == 4)
+        return pfx[t];
+    if (what == 5)
+        return (int)pmove[t];
     return what == 0 ? (int)(pcut[t] / 256.0f + (pcut[t] < 0.0f ? -0.5f : 0.5f))
                      : (int)((what == 1 ? mix[t].rb : mix[t].db) * 1000.0f + 0.5f);
+}
+
+void syn_fx(int t, unsigned mask)
+{
+    if (t < 1 || t >= SYN_TRACKS)
+        return;
+    if ((mask & (SFX_DIVE | SFX_RISE)) != (pfx[t] & (SFX_DIVE | SFX_RISE)))
+        pfx_t[t] = 0.0f;                  /* (a new pitch move: from where the notes are) */
+    pfx[t] = (uint8_t)mask;
+}
+
+void syn_grid(float pos16, float per_sample)
+{
+    if (pos16 >= 0.0f)                    /* (stopped: < 0, it runs on at the tempo) */
+        g16 = pos16;
+    g16_inc = per_sample * (float)SYN_CTL;
+}
+
+static float sin_turn(float x)            /* sin(2 pi x), x any: two parabolas (as LFO 2's SINE) */
+{
+    float u = 2.0f * (x - (float)(int32_t)(x < 0.0f ? x - 1.0f : x));
+    return u < 1.0f ? 4.0f * u * (1.0f - u) : -4.0f * (u - 1.0f) * (2.0f - u);
+}
+
+static void pfx_step(int t)               /* a track's held FX for this control block (syn_prepare) */
+{
+    const unsigned m = pfx[t];
+    const float at = g16 + 0.5f * g16_inc;   /* (the block's middle) */
+    float g = 1.0f, pan = 0.0f, x;
+    pg[t][0] = pg[t][1];
+    ppl[t][0] = ppl[t][1];
+    ppr[t][0] = ppr[t][1];
+    pmove[t] = pwob[t] = 0;
+    if (!m) {
+        pg[t][1] = ppl[t][1] = ppr[t][1] = 1.0f;
+        return;
+    }
+    if (m & SFX_GATE16)                   /* GATE: on for the first half of each sixteenth (each eighth-note triplet) */
+        g = at - (float)(int32_t)at < 0.5f ? 1.0f : 0.0f;
+    else if (m & SFX_GATE8T)
+        g = at * 0.75f - (float)(int32_t)(at * 0.75f) < 0.5f ? 1.0f : 0.0f;
+    if (m & SFX_PAN)                      /* AUTOPAN: left and right once every half bar */
+        pan = 0.9f * sin_turn(at * (1.0f / 8.0f));
+    if (m & SFX_WOBBLE)                   /* WOBBLE: the filter shut and open again every eighth */
+        pwob[t] = -(int32_t)((0.5f + 0.5f * sin_turn(at * 0.5f + 0.25f)) * (72.0f * 256.0f));
+    pfx_t[t] += g16_inc;
+    if (m & SFX_DIVE) {                   /* PITCH DIVE: an octave down over a beat, then held */
+        x = pfx_t[t] * 0.25f;
+        x = x > 1.0f ? 1.0f : x;
+        pmove[t] = -(int32_t)(x * (2.0f - x) * 192.0f);
+    } else if (m & SFX_RISE) {            /* RISER: an octave up over a bar, the filter opening with it */
+        x = pfx_t[t] * (1.0f / 16.0f);
+        x = x > 1.0f ? 1.0f : x;
+        pmove[t] = (int32_t)(x * x * 192.0f);
+        pwob[t] += (int32_t)(x * (48.0f * 256.0f));
+    }
+    pg[t][1] = g;
+    ppl[t][1] = pan > 0.0f ? 1.0f - pan : 1.0f;
+    ppr[t][1] = pan < 0.0f ? 1.0f + pan : 1.0f;
 }
 
 void syn_mixer(int t, int pan, float rev, float dly)
@@ -1051,7 +1127,7 @@ int syn_pitch16(int t)
     for (i = 0; i < NVOICE; i++)
         if (vx[i].trk == t && vx[i].astage && (best < 0 || (int32_t)(vv[i].age - vv[best].age) > 0))
             best = i;
-    return best < 0 ? -1 : (int)(vx[best].pc + 0.5f) + (int)poct[t];   /* (a held OCT move with it) */
+    return best < 0 ? -1 : (int)(vx[best].pc + 0.5f) + (int)poct[t] + (int)pmove[t];   /* (a held OCT, DIVE, RISER with it) */
 }
 
 /* ---------------------------------------------------------------- a block --- */
@@ -1148,7 +1224,9 @@ void syn_prepare(void)
             const float d = pcut_to[i] - pcut[i];
             pcut[i] = d > PF_CUT_STEP ? pcut[i] + PF_CUT_STEP : d < -PF_CUT_STEP ? pcut[i] - PF_CUT_STEP : pcut_to[i];
         }
+        pfx_step(i);
     }
+    g16 += g16_inc;
     for (i = 0; i < NVOICE; i++) {
         voice_t *v = &vv[i];
         vx_t *x = &vx[i];
@@ -1208,7 +1286,7 @@ void syn_prepare(void)
         }
         mfine = x->fine;
         {
-            int32_t mp = (tk[t].mdest == SM_PITCH ? (int32_t)(tk[t].mlfo * tk[t].mdepth * 192.0f) : 0) + poct[t];
+            int32_t mp = (tk[t].mdest == SM_PITCH ? (int32_t)(tk[t].mlfo * tk[t].mdepth * 192.0f) : 0) + poct[t] + pmove[t];
             if (acc[MD_PITCH] == 0.0f && !s[SP_DRIFT]) {
                 p16 = clamp((int32_t)(x->pc + 0.5f) + mp, 0, 2047);
             } else {                      /* the matrix's and DRIFT's moves: between 1/16 semitones by the fine tune */
@@ -1253,6 +1331,7 @@ void syn_prepare(void)
                                127 << 8);
         if (pcut[t] != 0.0f)              /* a held FILTER CLOSE / OPEN (syn_perform) */
             x->m.cutoff += (int32_t)pcut[t];
+        x->m.cutoff += pwob[t];           /* WOBBLE, RISER (syn_fx) */
         if (acc[MD_CUTOFF] != 0.0f)
             x->m.cutoff += (int32_t)(acc[MD_CUTOFF] * (127.0f * 256.0f));
         if (s[SP_DRIFT])
@@ -1372,6 +1451,39 @@ const float *syn_track(int t, int side)
     return side ? trk_r[t] : trk_l[t];
 }
 
+/* (0.5) a track with the QUICK MIXER's GATE, AUTOPAN or CRUSH held into the mix (syn_mix_repack; in flash: only while
+ * one is held) */
+static void pfx_mix(int t, float *l, float *r, float *rev, float *dly, float rs, float ds, float rb0, float rb1,
+                    float db0, float db1)
+{
+    const float *tl = trk_l[t], *tr = trk_r[t], *ts = trk_send[t];
+    const float rtop = (mix[t].rs > PF_SEND_TOP ? mix[t].rs : PF_SEND_TOP) * (1.f/36000.f) - rs;
+    const float dtop = (mix[t].ds > PF_SEND_TOP ? mix[t].ds : PF_SEND_TOP) * (1.f/36000.f) - ds;
+    const float st = 1.0f / (float)SYN_CTL, crush = (pfx[t] & SFX_CRUSH) ? 48.0f : 0.0f;
+    float hl = 0.0f, hr = 0.0f, hs = 0.0f;
+    int k;
+    for (k = 0; k < SYN_CTL; k++) {
+        const float f = (float)k * st, g = pg[t][0] + (pg[t][1] - pg[t][0]) * f;
+        const float gl = g * (ppl[t][0] + (ppl[t][1] - ppl[t][0]) * f);
+        const float gr = g * (ppr[t][0] + (ppr[t][1] - ppr[t][0]) * f);
+        const float rb = rb0 + (rb1 - rb0) * f, db = db0 + (db1 - db0) * f;
+        if (!crush || !(k & 3)) {         /* CRUSH: a quarter of the rate, 48 steps a unit */
+            hl = tl[k];
+            hr = tr[k];
+            hs = ts[k];
+            if (crush) {
+                hl = (float)(int32_t)(hl * crush) * (1.0f / 48.0f);
+                hr = (float)(int32_t)(hr * crush) * (1.0f / 48.0f);
+                hs = (float)(int32_t)(hs * (crush / 36000.0f)) * (36000.0f / 48.0f);
+            }
+        }
+        l[k] += hl * gl;
+        r[k] += hr * gr;
+        rev[k] += hs * g * (rs + rtop * rb);
+        dly[k] += hs * g * (ds + dtop * db);
+    }
+}
+
 /* (GhettoMachine 0.5: the mix runs from RAM, gm_ram.h, with the tracks' gains read once a block: the stores into the
  * float buffers may alias them for all the compiler knows, so it read them again every sample) */
 GM_RAM void syn_mix_repack(float *l, float *r, float *rev, float *dly)
@@ -1395,7 +1507,9 @@ GM_RAM void syn_mix_repack(float *l, float *r, float *rev, float *dly)
         if (trk_used >> t & 1u) {
             const float rs = mix[t].rs * (1.f/36000.f), ds = mix[t].ds * (1.f/36000.f);
             const float *tl = trk_l[t], *tr = trk_r[t], *ts = trk_send[t];
-            if (rb0 == 0.0f && rb1 == 0.0f && db0 == 0.0f && db1 == 0.0f) {   /* (no move: as it always was) */
+            if (pfx[t] & (SFX_GATE16 | SFX_GATE8T | SFX_PAN | SFX_CRUSH)) {   /* (0.5) the QUICK MIXER's FX (syn_fx) */
+                GM_FAR(pfx_mix)(t, l, r, rev, dly, rs, ds, rb0, rb1, db0, db1);
+            } else if (rb0 == 0.0f && rb1 == 0.0f && db0 == 0.0f && db1 == 0.0f) {   /* (no move: as it always was) */
                 for (k = 0; k < SYN_CTL; k++) {
                     l[k] += tl[k];
                     r[k] += tr[k];

@@ -1,9 +1,9 @@
 # HOME's PATTERNS and QUICK MIXER (0.5): HOME opens PATTERNS, again the QUICK MIXER, then SETUP (SONG went in 0.5).
 # PATTERNS shows the pattern playing and the one to come apart; the change at the bar as it was. QUICK MIXER: a track
 # key picks a track (one press: no mute, no stop); K1 LEVEL, K2 REVERB, K3 DELAY, K4 PAN are the mixer's own values;
-# the black keys 5-11 the perform keys; on the drums the white keys mute lanes (their audio: the hits go on, so a tail
-# still ringing comes back); on T2-T4 white keys 1-4 are held moves (FILTER CLOSE, FILTER OPEN, VERB SPLASH, DELAY
-# THROW) on the track's own filter and sends, never saved, let go on leaving the page, another track or a stop.
+# the black keys 5-11 the perform keys; on the drums the white keys nothing (0.5); on T2-T4 white keys 1-4 are held
+# moves (FILTER CLOSE, FILTER OPEN, VERB SPLASH, DELAY THROW) on the track's own filter and sends, 5-12 its FX, 13-16
+# its octave, never saved, let go on leaving the page, another track or a stop.
 # Keys: black (track keys) 1 3 5 8 = DRUMS T2 T3 T4, 10 13 ... the perform keys; white 0 2 4 6 7 9 11 12 14 ... = 1..
 listen
 wait 300
@@ -80,46 +80,15 @@ expect playing 1
 where
 wait 100
 said NO LANES MUTED
-# ---- the drums: a white key a lane's mute. The cymbal struck, muted while it rings: its audio fades, the hit before
-# it and one struck while muted go on underneath; let go, the tail still ringing comes back
-midi 9F 2C 7F
-wait 60
+# ---- the drums: the white keys do nothing (0.5: a lane's mute is ENV + its pad key; they went from here)
 key 14 down
 wait 20
 key 14 up
 wait 60
-expect mute 256
-expect lanegate9 0
-# the white keys lit while their lanes play, the muted one dark (white 9: the cymbal)
-expect wlit 1791
-where
-wait 100
-said MUTED CY
-# (lanepkN: the lane's peak out since last asked, dB; asking starts it again. The pattern never strikes the cymbal)
-expect lanepk9 >-999
-wait 100
-expect lanepk9 -200
-midi 9F 2C 7F
-wait 150
-expect lanepk9 -200
-expect mute 256
-key 14 down
-wait 20
-key 14 up
-wait 30
 expect mute 0
-expect lanegate9 1000
-expect wlit 2047
-expect lanepk9 >-30
-wait 200
-expect lanepk9 >-40
+expect wlit 0
+expect qmheld 0
 expect playing 1
-# a white key past the lanes: nothing
-key 26 down
-wait 20
-key 26 up
-wait 30
-expect mute 0
 # ---- T3's moves: no notes, no saved setting changed
 key 5 down
 wait 20
@@ -163,90 +132,71 @@ key 6 up
 wait 40
 expect pdb3 0
 expect mix3_3 30
-# ---- T3's other twelve white keys: 5-9 ROLL, 10-12 STUTTER, 13-16 OCT, on this track only; all dim, lit while held
+# ---- T3's other twelve white keys (0.5): 5-12 its FX (GATE 1/16, GATE 1/8T, WOBBLE, AUTOPAN, PITCH DIVE, RISER,
+# ECHO FREEZE, CRUSH), 13-16 OCT, on this track only; all dim, lit while held. pfxN: the synth's FX on track N (1
+# GATE 1/16, 2 GATE 1/8T, 4 WOBBLE, 8 AUTOPAN, 16 PITCH DIVE, 32 RISER, 64 CRUSH); pmoveN: the pitch move, 1/16 semitones
 expect wlit 0
 expect wdim 65535
-# ROLL 1/8 (white 5): T3 alone rolls (rmask: a bit a track), the drums' own pattern plays on. ROLL 1/32 (white 7) too:
-# the last held wins; let it go: 1/8 again. (On pattern 1, whose drums have kicks: PATTERNS, pattern 1, back)
-tap HOME
-wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
-expect page 3
-key 0 down
-wait 20
-key 0 up
-wait 2300
-expect pat 1
-expect hits1 >0
-tap HOME
-wait 30
-expect page 19
-expect trk 3
+# GATE 1/16 (white 5); GATE 1/8T (white 6) too: the last wins; let it go: 1/16 again
 key 7 down
-wait 60
+wait 40
 expect qmheld 16
-expect rmask 4
 expect wlit 16
-expect rolls >-1
-expect lanepk1 >-999
-wait 1000
-expect rolls >2
-key 11 down
-wait 30
-expect rolls >-1
-wait 1000
-expect rolls >12
-key 11 up
-wait 30
-expect rolls >-1
-wait 1000
-expect rolls <7
-# (the drums went on underneath: pattern 1's kicks, a bar and a half while T3 rolled)
-expect lanepk1 >-60
-# the perform keys' ROLL (black 5) on top: every track, at its own rate; let go: T3 alone again
-key 10 down
-wait 60
-expect rmask 15
-key 10 up
-wait 60
-expect rmask 4
+expect pfx3 1
+key 9 down
+wait 40
+expect pfx3 2
+key 9 up
+wait 40
+expect pfx3 1
 key 7 up
-wait 60
-expect rmask 0
+wait 40
+expect pfx3 0
 expect qmheld 0
-# STUTTER (white 10-12): T3 plays a slice of its own steps round and round while its part goes on underneath.
-# Stopped and started again (the first step at once), held at the third: STUTTER 1/4 (white 12), steps 1-4
-tap PLAY
-wait 60
-expect playing 0
-tap PLAY
-wait 200
-expect playing 1
-expect tstep3 <5
+# WOBBLE, AUTOPAN and CRUSH (white 7, 8, 12) together
+key 11 down
+key 12 down
 key 19 down
-wait 60
-expect stut 4
-wait 600
-expect stutps <5
-wait 600
-expect stutps <5
-expect tstep3 >9
-# STUTTER 1/16 (white 10) too: the last wins, the step it's in; let go: the 4 again
-key 16 down
-wait 60
-expect stut 1
-key 16 up
-wait 60
-expect stut 4
+wait 40
+expect pfx3 76
+key 11 up
+key 12 up
 key 19 up
-wait 60
-expect stut 0
-expect qmheld 0
+wait 40
+expect pfx3 0
+# PITCH DIVE (white 9): a note held goes an octave down over a beat (500 ms at 120) and stays; let go: back
+midi 92 3C 64
+wait 100
+expect pitch3 960
+key 14 down
+wait 700
+expect pmove3 -192
+expect pitch3 768
+key 14 up
+wait 40
+expect pmove3 0
+expect pitch3 960
+# RISER (white 10): up an octave over a bar, slowly first (a quarter of the way at half the bar)
+key 16 down
+wait 1000
+expect pmove3 >20
+expect pmove3 <100
+wait 1100
+expect pmove3 192
+key 16 up
+wait 40
+expect pmove3 0
+midi 82 3C 00
+wait 300
+# ECHO FREEZE (white 11): T3's delay send full and the delay held (REGEN 118); let go: as it was
+key 18 down
+wait 40
+expect pdb3 1000
+expect dlfb 118
+key 18 up
+wait 40
+expect pdb3 0
+expect dlfb <118
 # OCT (white 13-16): T3's voices an octave or two up or down while held, a note sounding with them; the last wins
 midi 92 3C 64
 wait 100
@@ -271,14 +221,14 @@ midi 82 3C 00
 wait 300
 # with a roll (black 5, a perform key) held under a move
 key 10 down
-wait 30
+wait 140   # (0.5: on the 16th)
 expect pfon >0
 key 0 down
 wait 60
 expect pcut3 -48
 key 0 up
 key 10 up
-wait 60
+wait 140
 expect pfon 0
 expect pcut3 0
 # ---- held moves let go: on leaving the page...
@@ -288,7 +238,7 @@ key 7 down
 key 24 down
 wait 40
 expect qmheld 16405
-expect rmask 4
+expect pfx3 1
 expect poct3 1
 tap HOME
 wait 60
@@ -296,7 +246,7 @@ expect page 13
 expect qmheld 0
 expect pcut3 0
 expect prb3 0
-expect rmask 0
+expect pfx3 0
 expect poct3 0
 key 0 up
 key 4 up
@@ -305,9 +255,7 @@ key 24 up
 wait 30
 expect qmheld 0
 expect voices3 0
-# ... on another track (back to the QUICK MIXER: SETUP, back, PATTERNS, QUICK MIXER)
-tap HOME
-wait 30
+# ... on another track (back to the QUICK MIXER: from SETUP, back, PATTERNS, QUICK MIXER)
 tap HOME
 wait 30
 tap HOME
@@ -337,15 +285,13 @@ key 16 down
 key 24 down
 wait 40
 expect qmheld 16913
-expect rmask 4
-expect stut 1
+expect pfx3 33
 tap PLAY
 wait 60
 expect playing 0
 expect qmheld 0
 expect pcut3 0
-expect rmask 0
-expect stut 0
+expect pfx3 0
 expect poct3 0
 key 0 up
 key 7 up

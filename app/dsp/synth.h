@@ -124,11 +124,18 @@ void syn_split(int share0_q8);          /* the voices' share for syn_half(0), of
 void syn_half(uint32_t half);
 /* the mixer's view of a track (phase 5): pan 0..127 (64 the centre), its reverb and delay sends 0..1 */
 void syn_mixer(int trk, int pan, float rev, float dly);
+/* (0.5) the QUICK MIXER's synth FX, held on a track: GATE 1/16 or 1/8T, WOBBLE (the filter every eighth), AUTOPAN (every
+ * half bar), PITCH DIVE (an octave down over a beat) or RISER (up over a bar, the filter opening), CRUSH; on the beat
+ * by syn_grid: the bar's place in sixteenths at the next block, and sixteenths a sample (between: it runs on) */
+enum { SFX_GATE16 = 1, SFX_GATE8T = 2, SFX_WOBBLE = 4, SFX_PAN = 8, SFX_DIVE = 16, SFX_RISE = 32, SFX_CRUSH = 64 };
+void syn_fx(int trk, unsigned mask);
+void syn_grid(float pos16, float per_sample);
 /* a held performance move on a track (the Quick Mixer's white keys): cut, cutoff steps added (-127..127, slewed over
  * about 30 ms); rev, dly 0..1 how far its reverb and delay sends are raised toward 0.9 (ramped over about 17 ms).
  * All 0: back to the track's own settings, whatever they are by then. Nothing of the sound is changed or saved */
 void syn_perform(int trk, int cut, float rev, float dly, int oct);   /* oct: octaves up / down while held */
-int syn_perform_now(int trk, int what);  /* (the tests) 0 the cutoff offset now in steps; 1, 2 the boosts x 1000; 3 the octaves */
+int syn_perform_now(int trk, int what);  /* (the tests) 0 the cutoff offset now in steps; 1, 2 the boosts x 1000; 3 the octaves;
+                                          * 4 the FX held (SFX_*); 5 PITCH DIVE / RISER now, 1/16 semitones */
 int syn_voice_view(int trk, int what, uint8_t *stage, float *a, float *b, int max);   /* (the screen) */
 float syn_slot_now(int trk, int slot);  /* (the screen) a matrix slot's move now, on the newest voice */
 void syn_mix_repack(float *l, float *r, float *rev, float *dly); /* merge unmuted cached blocks after a track cut */

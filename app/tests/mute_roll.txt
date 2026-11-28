@@ -6,14 +6,14 @@ wait 10
 tap PLAY
 wait 10
 key 10 down
-wait 25
+wait 150   # (0.5: on the 16th)
 expect pfon 1
 expect rolls >0
 expect stem1 >-650
 key 1 down
 wait 20
 key 1 up
-wait 25
+wait 150   # (0.5: on the 16th)
 expect tmute 1
 expect stemreset 1
 wait 200
@@ -21,7 +21,7 @@ expect stem1 -1200
 key 1 down
 wait 20
 key 1 up
-wait 25
+wait 150   # (0.5: on the 16th)
 expect tmute 0
 expect pfon 1
 expect stemreset 1
@@ -29,7 +29,7 @@ wait 300
 expect rolls >0
 expect stem1 -1200
 key 10 up
-wait 20
+wait 150   # (0.5: on the 16th)
 expect pfon 0
 # Normal sequence playback comes back (regular kick repeats every 4 steps).
 wait 560

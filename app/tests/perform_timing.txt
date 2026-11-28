@@ -1,0 +1,84 @@
+# presets: new
+# (0.5) The perform keys and the mutes on the 16th: asked while playing, they wait for the bar's next sixteenth and
+# switch there (ROLL's first repeat to the sample: rollgrid, its distance from the 16ths); stopped, at once. OUTPUT
+# DELAY (SETUP > TIMING K2): ROLL repeats the step the player heard, that long ago.
+# rolls: ROLL's replays since the last look; rollback: how many of the drums' steps back from the one playing it
+# reached when asked; outdly: OUTPUT DELAY, ms
+expect demode_0 1                 # (the stock 808 / 909: the DrumEngine has its own suites)
+wait 600
+tap HOME
+wait 10
+expect page 3
+tap PLAY
+wait 1060
+# ---- a track mute (HOME + T2's key) between two 16ths: not yet, then on the next
+key 3 down
+wait 10
+key 3 up
+wait 10
+expect tmute 0
+wait 130
+expect tmute 2
+key 3 down
+wait 10
+key 3 up
+wait 10
+expect tmute 2
+wait 130
+expect tmute 0
+# ---- ROLL: nothing before the 16th; then on it, to the sample, the step pressed
+key 10 down
+wait 20
+expect rolls 0
+wait 120
+expect pfon 1
+expect rolls >0
+expect rollgrid 0
+expect rollback 0
+wait 300
+expect rollgrid 0
+key 10 up
+wait 140
+expect pfon 0
+# ---- OUTPUT DELAY 250 ms (SETUP > TIMING, K2): ROLL repeats the step heard, two sixteenths back
+tap HOME
+wait 20
+tap HOME
+wait 20
+expect page 13
+turn SELECT 4
+wait 30
+spin K2 25
+wait 30
+expect outdly 250
+shot timing.png
+turn SELECT -4
+wait 30
+tap HOME
+wait 20
+tap HOME
+wait 20
+expect page 3
+key 10 down
+wait 150
+expect pfon 1
+expect rollgrid 0
+expect rollback 2
+key 10 up
+wait 140
+expect pfon 0
+# ---- stopped: at once
+tap PLAY
+wait 100
+expect playing 0
+key 3 down
+wait 10
+key 3 up
+wait 10
+expect tmute 2
+# saved with the project
+tap SAVE
+wait 300
+reboot
+wait 600
+expect outdly 250

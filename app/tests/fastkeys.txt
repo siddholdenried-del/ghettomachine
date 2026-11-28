@@ -1,6 +1,6 @@
 # presets: new
-# PLAY and the perform keys taken by the audio interrupt (0.5): heard a block (5.8 ms) at most after they move,
-# whatever the screen is drawing.  app/build/host/ghettomachine_host app/tests/fastkeys.txt OUTDIR
+# PLAY and the perform keys taken by the audio interrupt (0.5): PLAY a block (5.8 ms) at most after it moves, the perform
+# keys on the 16th (q16_due), whatever the screen is drawing.  app/build/host/ghettomachine_host app/tests/fastkeys.txt OUTDIR
 # playing: the sequencer running; pfon: the perform effects on (1 ROLL, 4 STUTTER); playevt: the presses of PLAY the
 # audio interrupt took
 wait 600
@@ -35,21 +35,21 @@ tap HOME
 wait 60
 expect page 3
 key 10 down
-wait 12
+wait 140   # (0.5: on the 16th)
 expect pfon 1
 key 10 up
-wait 12
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 100
 expect pfon 0
 # STUTTER, held a while, then let go
 key 15 down
-wait 12
+wait 140   # (0.5: on the 16th)
 expect pfon 4
 wait 300
 expect pfon 4
 key 15 up
-wait 12
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 # ---- off HOME the same keys do nothing of the kind
 tap SEQ

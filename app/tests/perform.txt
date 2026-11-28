@@ -257,7 +257,7 @@ wav perform.wav
 wait 2000
 # ROLL: the step as pressed, at 1/16; K1 to 1/32 halfway
 key 10 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 1
 expect rolls >0
 shot perform_roll.png
@@ -266,33 +266,33 @@ spin K1 1
 wait 700
 expect rolls >5
 key 10 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 # FILL: the next pattern's drums
 key 13 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 2
 wait 1500
 key 13 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 # STUTTER: a sixteenth, round and round; the delay lent
 key 15 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 4
 expect dlyon 0
 shot perform_stutter.png
 wait 1500
 key 15 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 expect dlyon 1
 # FILTER: low-pass, K1 sweeps it up and over to high-pass
 key 17 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 8
 wait 400
 spin K1 30
@@ -300,40 +300,40 @@ wait 400
 spin K1 40
 wait 600
 key 17 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 expect fx19 64
 # THROW: everything into the delay; let go and it echoes on
 key 20 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 16
 wait 600
 key 20 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 # WASH: everything into a long reverb
 key 22 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 32
 wait 900
 key 22 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 # CRUSH
 key 25 down
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 64
 wait 1500
 key 25 up
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 0
 wait 1000
 # TAPE STOP: OCT+ held; a second in, silence
 press OCT+
-wait 100
+wait 140   # (0.5: on the 16th)
 expect pfon 128
 wait 900
 peakreset
