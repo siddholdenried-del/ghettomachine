@@ -1,6 +1,6 @@
 # FM-1 audio efficiency: what to try next
 
-Keep the current BongDrums and BongSynth voices, including the Felucca-based synth, waveshaping, velocity response and natural cymbal tails. Improve how we calculate and schedule the same sounds before simplifying the sounds themselves. The target is one drum track and three synth tracks feeding shared BongVerb and BongDelay sends and the BongMaster output chain.
+Keep the current original BongDrums and BongSynth voices, including waveshaping, velocity response and natural cymbal tails. The older Felucca-based voice is a historical comparison, not a runtime option. Improve how we calculate and schedule the same sounds before simplifying the sounds themselves. The target is one drum track and three synth tracks feeding shared BongVerb and BongDelay sends and the BongMaster output chain.
 
 ## What we know
 

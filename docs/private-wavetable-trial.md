@@ -1,6 +1,9 @@
-# Private FM-1 wavetable trial
-Start from GhettoMachine c23391c. Sound path experiments only: no song, project, pattern, file address or settings schema changes.
-  
+# Historical FM-1 wavetable trial
+
+This note describes the earlier trial at `3ed5bd9`, not current firmware. The trial's Classic fallback and A/B harness were replaced by the [original BongSynth core](original-bongsynth.md).
+
+The trial started from GhettoMachine `c23391c`. It changed only the sound path, not the song, project, pattern, file addresses, or settings schema.
+
 - **ACID SAW** selects the new path by default. Uses the audition's offline band-limited saws, sine sub and original (x/(1+.63|x|)) saturation as a Q15 lookup. Tied slides, accents and cutoff remain firmware controls.
 - **PWM STRINGS**, **PWM STAB** and other compatible PWM patches select the new path. Offset saw-edge differences give the PWM, centered on the audition's width and controllable by the existing knob and modulation.
 - **FM BELL** and other incompatible features stay Classic. This is an integration audition, not a claim of sample parity to the standalone lab: the firmware still controls envelopes, filter envelope, pitch, keys, voice allocation and mixing.
