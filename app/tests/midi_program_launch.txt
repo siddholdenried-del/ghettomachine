@@ -1,0 +1,165 @@
+# Program Change on global channel 16. Wire programs 0..15 are scenes 1..16.
+wait 600
+expect playing 0
+expect pat 1
+midi C0 03
+midi CF 10
+wait 60
+expect pat 1
+midi CF 0F
+wait 60
+expect pat 16
+expect playing 0
+expect clip1 16
+expect clip2 16
+expect clip3 16
+expect clip4 16
+midi CF 00
+wait 60
+expect pat 1
+tap PLAY
+wait 200
+expect playing 1
+midi CF 02
+wait 100
+expect pat 1
+expect queued 3
+# Latest valid request wins before the next bar.
+midi CF 03
+midi C9 05
+midi CF 7F
+wait 500
+expect pat 1
+expect queued 4
+wait 1500
+expect pat 4
+expect queued 0
+expect clip1 4
+expect clip2 4
+expect clip3 4
+expect clip4 4
+# Stop before the bar uses the existing panel-queue behavior.
+midi CF 05
+wait 100
+expect queued 6
+tap PLAY
+wait 150
+expect playing 0
+expect pat 6
+expect queued 0
+# Panel BEAT mode must not truncate a remote scene's bar wait.
+press GLO
+wait 20
+tap HOME
+wait 30
+release GLO
+wait 20
+expect page 13
+turn SELECT 4
+wait 30
+spin K1 1
+wait 30
+expect launch 1
+tap PLAY
+wait 160
+midi CF 06
+wait 650
+expect pat 6
+expect queued 7
+wait 1500
+expect pat 7
+expect queued 0
+midi CF 07
+wait 80
+expect queued 8
+midi CF 06
+wait 80
+expect queued 0
+tap PLAY
+wait 100
+# NOW likewise applies to gestures only, not to Program Change.
+spin K1 1
+wait 30
+expect launch 2
+tap PLAY
+wait 160
+midi CF 0E
+wait 650
+expect pat 7
+expect queued 15
+wait 1500
+expect pat 15
+expect queued 0
+tap PLAY
+wait 100
+# SONG owns the on-going arrangement; a remote message must not override it.
+press SEQ
+wait 20
+tap GLO
+wait 30
+release SEQ
+wait 20
+expect page 11
+key 0 down
+wait 20
+key 0 up
+wait 20
+key 2 down
+wait 20
+key 2 up
+wait 20
+spin K4 1
+wait 40
+expect songon 1
+turn SELECT -5
+wait 40
+tap PLAY
+wait 200
+expect spos 1
+expect pat 1
+midi CF 09
+wait 100
+expect queued 0
+wait 1900
+expect spos 2
+expect pat 2
+tap PLAY
+wait 100
+midi CF 08
+wait 80
+expect pat 9
+expect playing 0
+# Selection while MIDI Start is armed doesn't consume it or start on its own.
+spin K4 -1
+wait 30
+expect songon 0
+press GLO
+wait 20
+tap HOME
+wait 30
+release GLO
+wait 20
+expect page 13
+turn SELECT -4
+wait 30
+expect setupview 0
+spin K1 2
+wait 30
+expect mclock 2
+midi FA
+midi CF 09
+wait 80
+expect pat 10
+expect playing 0
+midi F8
+wait 80
+expect playing 1
+expect pat 10
+midi CF 0A
+wait 80
+expect queued 11
+midi FC
+wait 100
+expect playing 0
+expect pat 11
+expect queued 0

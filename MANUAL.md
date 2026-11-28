@@ -750,6 +750,12 @@ the sound saved with the pattern it's on.
   message) it looks every block, as before. An FM-1 played alone doesn't pay for the look each block.
 - **Controllers in:** on channels 2–4 (and 1, the track picked), CC 20–23 turn the track's MACRO 1–4 and the mod
   wheel (CC 1) MACRO 1.
+- **Scene launch in:** send MIDI **Program Change on channel 16**, wire program **0–15** for pattern **1–16**
+  (some controllers label these programs 1–16). While playing, it queues the whole scene for the next bar, even if
+  panel **LAUNCH** is set to BEAT or NOW. The latest valid request wins; sending the current scene cancels a queue
+  if all four tracks are already on it. Like a panel queue, Stop selects the pending scene without starting it.
+  While stopped, Program Change selects all four parts immediately and leaves transport stopped. A running
+  **SONG** ignores it; an armed SONG still owns the next Start. Other channels and programs are ignored.
 - **Song Position:** followed and stopped, a position sent before Continue is where Continue goes on from.
 - **Pressure out:** each held key also sends its own pressure (polyphonic aftertouch) beside the channel's.
 - **Pressure:** lean on a held key (the 20 lower keys sense it; the top seven don't) and the track's hardest-held

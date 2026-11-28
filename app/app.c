@@ -2226,7 +2226,8 @@ static void arp_tick(int t, uint32_t n)   /* audio interrupt: n samples on */
  * part at its own rate; a pattern change waits for the bar (16 sixteenths), where every track starts again */
 static struct {
     volatile uint8_t playing;
-    volatile int8_t queued;               /* the pattern to change to at the bar, -1 none */
+    volatile int8_t queued;               /* whole scene to launch, -1 none */
+    uint8_t queued_bar;                   /* remote scene waits for the bar even when panel LAUNCH is BEAT */
     volatile uint32_t ticks;              /* steps played since PLAY, any track (the screen's cue) */
     uint8_t fbars, fskip;                 /* a scene's follow action: bars since it started; the start's bar not counted */
     float mclk_to;                        /* MIDI CLOCK sent: samples to the next of 24 a beat */
@@ -2987,6 +2988,28 @@ static void seq_stop(void)
     arp_print_end();                      /* (an arpeggio being recorded: done) */
 }
 
+static int scene_whole(int n);
+
+/* Audio interrupt: use the same whole-scene queue and restart as the panel.
+ * Unlike the panel's clip gesture, Program Change is always bar-quantized. */
+static void midi_scene_ui(int stopped);
+static void midi_scene_pick(unsigned n)
+{
+    if (n >= NPAT || (srt.pos >= 0 && proj.song_on && proj.song_n))
+        return;                           /* do not replace a running SONG entry */
+    if (sq.playing) {
+        sq.queued = n == proj.pat && scene_whole((int)n) ? -1 : (int8_t)n;
+        sq.queued_bar = 1;
+    } else {
+        proj.pat = (uint8_t)n;
+        sq.queued = -1;
+        sq.queued_bar = 0;
+        clips_all((int)n);
+    }
+    midi_scene_ui(!sq.playing);
+    dirty = 1;
+}
+
 /* ------------------------------------------------------------------- audio --- */
 /* MIDI in: channel 10 plays the pads (General MIDI drum notes), channels 2..4 play T2..T4, channel 1 the track
  * picked */
@@ -3205,6 +3228,10 @@ static void midi_in(void)                 /* audio interrupt */
         }
         if (ch == 15u && st == 0x9Fu && d1 >= 36u && d1 <= 46u) {
             if (V3ON && d2) pad_fire((int)(d1 - 36u), (float)d2 / 127.0f);
+            continue;
+        }
+        if (st == 0xCFu) {               /* global ch 16: program 0..15 -> pattern 1..16 */
+            midi_scene_pick(d1);
             continue;
         }
         if (st == 0xF2u) {                /* Song Position (0.5): followed and stopped, a Continue goes on from there */
@@ -4391,10 +4418,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 lfo_bar();
                 bar_at = (int)done;       /* (the metronome's beat 1) */
             }
-            if (launch_mode() == LN_BEAT && (clips_waiting() || sq.queued >= 0)) {   /* LAUNCH at the beat */
+            if (launch_mode() == LN_BEAT && (clips_waiting() || (sq.queued >= 0 && !sq.queued_bar))) {
+                /* Individual clips still honor BEAT while a whole MIDI scene waits for the bar. */
                 float bl = bar_samples() * 0.25f, bt = sq.bar_left - (float)(int)(sq.bar_left / bl) * bl;
                 if (bt < 0.5f || bt > bl - 0.5f) {
-                    if (sq.queued >= 0) {
+                    if (sq.queued >= 0 && !sq.queued_bar) {
                         proj.pat = (uint8_t)sq.queued;
                         sq.queued = -1;
                         clips_all(proj.pat);
@@ -7995,6 +8023,14 @@ static int scene_whole(int n)             /* every track on pattern n, none wait
     return 1;
 }
 
+static void midi_scene_ui(int stopped)
+{
+    ui.held_step = -1;                    /* as on the panel, do not carry a step edit into another scene */
+    if (stopped)
+        ui.spage = 0;
+    ui.redraw = 1;
+}
+
 static void pattern_pick(int n)           /* a white key on HOME: the whole pattern, a scene: every track on it */
 {
     char t[4];
@@ -8003,6 +8039,7 @@ static void pattern_pick(int n)           /* a white key on HOME: the whole patt
     ui.held_step = -1;
     if (sq.playing) {
         f = plat_lock();
+        sq.queued_bar = 0;               /* explicit panel choice supersedes a remote queue */
         if (n == proj.pat && scene_whole(n)) {
             sq.queued = -1;
         } else if (launch_mode() == LN_NOW) {   /* at once: every track from step 1, the bar from here */
