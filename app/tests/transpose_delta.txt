@@ -1,0 +1,56 @@
+listen
+wait 200
+turn ALGO 1
+wait 30
+turn SELECT 2
+wait 30
+expect stool 2
+expect transcard 0
+key 0 down
+wait 30
+key 0 up
+wait 30
+expect note2_1_0 48
+turn K1 3
+wait 30
+said TRANSPOSE +3 ST
+expect note2_1_0 51
+expect transcard 3
+wait 1100
+turn K1 100
+wait 30
+said TRANSPOSE +79 ST
+expect note2_1_0 127
+expect transcard 79
+turn K1 1
+wait 30
+expect note2_1_0 127
+expect transcard 79
+press EDIT
+tap OCT-
+release EDIT
+wait 30
+expect note2_1_0 51
+expect transcard 3
+press EDIT
+tap OCT+
+release EDIT
+wait 30
+expect note2_1_0 127
+expect transcard 79
+turn SELECT 1
+wait 30
+turn SELECT -1
+wait 30
+expect transcard 0
+turn K1 -1
+wait 30
+said TRANSPOSE -1 ST
+expect note2_1_0 126
+expect transcard -1
+turn ALGO 1
+wait 30
+expect transcard 0
+turn ALGO -1
+wait 30
+expect transcard 0

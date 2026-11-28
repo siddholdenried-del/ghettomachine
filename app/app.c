@@ -4770,7 +4770,8 @@ void app_init(void)
 #define NUNDO 5                           /* (0.5, RAM: 6 before, 8 until BongVerb's lines took 26 KB of the pool: a step 3.9 KB;
                                            * five fit the room Bluetooth audio needs beside the first anyway) */
 #define BTA_LEND 17920u                   /* Bluetooth audio's buffers (plat_bta_mem_bytes: 17.7 KB), beside undo's first step */
-typedef struct { pattern_t p; gen_t g[NINST]; dgen_t dg; uint8_t k[NINST][NSTEPS / 8]; uint8_t idx; } snap_t;   /* (the parts' generators with them) */
+typedef struct { pattern_t p; gen_t g[NINST]; dgen_t dg; uint8_t k[NINST][NSTEPS / 8]; uint8_t idx;
+                 uint32_t transpose_session; int16_t transpose_delta; } snap_t;   /* (the parts' generators with them) */
 /* The total can never exceed NUNDO: a new edit drops redo, and undo/redo
  * each move one item. Grow the stacks from opposite ends of one pool. */
 static union {
@@ -4782,6 +4783,10 @@ _Static_assert(sizeof(snap_t) % 4u == 0, "the lent memory starts on a word");
 static uint8_t nundo = NUNDO;             /* the steps kept now: 1 while Bluetooth audio has the others' memory (gbta_set) */
 static int undo_n, redo_n;
 static uint32_t undo_t, undo_kind;
+/* UI bookkeeping only. A visit is scoped to one synth part; saved projects don't carry this. */
+static uint32_t transpose_session;
+static int16_t transpose_delta;
+static uint8_t transpose_part; /* track * NPAT + clip + 1, or zero off the page */
 
 static void undo_capture(snap_t *s, uint8_t idx)
 {
@@ -4791,6 +4796,8 @@ static void undo_capture(snap_t *s, uint8_t idx)
     s->dg = proj.dgen[idx];
     memcpy(s->k, proj.gkeep[idx], sizeof s->k);
     s->idx = idx;
+    s->transpose_session = transpose_part && (transpose_part - 1u) % NPAT == idx ? transpose_session : 0;
+    s->transpose_delta = transpose_delta;
 }
 
 static void undo_push(uint8_t idx)
@@ -4842,8 +4849,19 @@ static void undo_step(int redo)
     from = &history[redo ? nundo - redo_n : undo_n - 1];
     to = &history[redo ? undo_n : nundo - redo_n - 1];
     idx = from->idx;
-    if (from != to)
+    if (transpose_part && (transpose_part - 1u) % NPAT == idx) {
+        const int16_t before = transpose_delta;
+        transpose_delta = from->transpose_session == transpose_session ? from->transpose_delta : 0;
+        if (from == to) {
+            from->transpose_session = transpose_session;
+            from->transpose_delta = before;
+        } else {
+            undo_capture(to, idx);
+            to->transpose_delta = before;
+        }
+    } else if (from != to) {
         undo_capture(to, idx);
+    }
     f = plat_lock();
     if (from == to) {
         undo_swap(&proj.p[idx], &from->p, sizeof from->p);
@@ -9053,6 +9071,26 @@ static int step_chord(const nstep_t *s, int *root, int *inv)   /* the chord a st
     return 0;
 }
 
+static void transpose_visit(void)
+{
+    uint8_t part = ui.page == PG_SEQ && ui.stool == ST_PART && ui.trk
+        ? (uint8_t)(1 + ui.trk * NPAT + clip_of(ui.trk)) : 0;
+    if (part != transpose_part) {
+        transpose_part = part;
+        if (++transpose_session == 0) transpose_session = 1;
+        transpose_delta = 0;
+        if (undo_kind == 5u) undo_kind = 0;
+        ui.redraw = 1;
+    }
+}
+
+static void transpose_text(char *t)
+{
+    if (transpose_delta > 0) { *t++ = '+'; }
+    int_text(transpose_delta, t);
+    text_cat(t, " ST");
+}
+
 static void istep_knob(int k, int32_t e)
 {
     int tr = ui.trk, held = ui.held_step >= 0, tool = ui.stool, i, n, lo = 127, hi = 1;
@@ -9194,8 +9232,10 @@ static void istep_knob(int k, int32_t e)
     plat_unlock(f);
     {
         static const char *const N[4] = {"TRANSPOSE", "SHIFT", "ALL VELOCITY", "ALL GATE"};
-        if (k == 0)
-            note_text(lo + e, t);
+        if (k == 0) {
+            transpose_delta = (int16_t)clamp((int32_t)transpose_delta + e, -32767, 32767);
+            transpose_text(t);
+        }
         app_say(N[k], k == 0 ? t : k == 1 ? (e > 0 ? "LATER" : "EARLIER") : e > 0 ? "UP" : "DOWN");
     }
 }
@@ -9595,6 +9635,7 @@ static void input(void)
             in_gap_max = (uint16_t)(gap > 60000u ? 60000u : gap);
         in_last = ms;
     }
+    transpose_visit();
     touch_poll();
     keys = touch_keys();
     syn_text_track(ui.trk);
@@ -10111,6 +10152,7 @@ static void input(void)
         }
         ui.redraw = 1;
     }
+    transpose_visit();
     for (k = 0; k < 4u; k++)
         if ((e = plat_enc(EN_K1 + (int)k)) != 0 && ui.page != PG_PICK)
             knob((int)k, e);
@@ -10929,6 +10971,11 @@ static int kinfo(int kind, int page, int k, card_t *c)   /* knob k on page page 
             sub = j >= 0 ? LK(ipart(tr))[j].val : 1;
         }
         if (page == ST_PART) {
+            if (k == 0) {
+                transpose_text(t);
+                card_put(c, N[page % 3][k], t, transpose_delta, -126, 126, 0);
+                return 1;
+            }
             text_cat(t, "ALL");
         } else if (k == 3) {
             if (held && page == ST_HARM)
@@ -14288,6 +14335,8 @@ void app_ui_init(void)
     ui.solo_trk = -1;
     ui.scene_key = -1;
     ui.knob_k = -1;
+    transpose_part = 0;
+    transpose_delta = 0;
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.redraw = 1;
@@ -14550,6 +14599,8 @@ int app_expect(const char *what, int *got)
     }
     else if (!strcmp(what, "hnote"))      /* the held step's note picked: 0 all, 1.. from its lowest */
         *got = ui.hnote;
+    else if (!strcmp(what, "transcard"))
+        *got = ui.page == PG_SEQ && ui.trk && ui.stool == ST_PART && ui.held_step < 0 ? cards[0].v : -32768;
     else if (!strcmp(what, "stool"))
         *got = ui.stool;
     else if (!strcmp(what, "subfires"))   /* substeps played since last asked */
