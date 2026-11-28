@@ -94,7 +94,11 @@ try{
       assert.ok(await value('document.documentElement.scrollWidth <= innerWidth+2 && document.querySelector(".gm-guide").textContent.includes("Hold REC and press GLO.")'));
       if(width===390)assert.ok(await value('document.querySelector(".gm-toc-mobile summary").getBoundingClientRect().width>0'));
       await nav('/guide/sounds/#track-inserts','location.pathname==="/guide/sounds/" && !!document.getElementById("track-inserts")');
-      assert.ok(await value('document.querySelector(".gm-guide").textContent.includes("Trem / Pan") && document.querySelector(".gm-guide").textContent.includes("hold SEL and tap FX")'));
+      assert.ok(await value('document.querySelector(".gm-guide").textContent.includes("An idle MONO track does not set aside a voice") && document.querySelector(".gm-guide").textContent.includes("no dedicated synth insert")'));
+      await nav('/guide/beats/#part-tools','location.pathname==="/guide/beats/" && !!document.getElementById("part-tools")');
+      assert.ok(await value('document.documentElement.scrollWidth <= innerWidth+2 && document.querySelector(".gm-guide").textContent.includes("+7 ST") && document.querySelector(".gm-guide").textContent.includes("FIRST PASS")'));
+      await nav('/guide/performance/#midi-patterns','location.pathname==="/guide/performance/" && !!document.getElementById("midi-patterns")');
+      assert.ok(await value('document.querySelector(".gm-guide").textContent.includes("Program Change 0–15 on MIDI channel 16")'));
       await nav('/emu/','location.pathname==="/emu/" && !!document.getElementById("go")');
       assert.ok(await value('document.documentElement.scrollWidth <= innerWidth+2 && document.getElementById("go").textContent==="Switch on"'));
       await value('document.getElementById("go").click()');

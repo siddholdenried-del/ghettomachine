@@ -56,7 +56,7 @@ RELEASE = json.loads((ROOT / "release/config.json").read_text(encoding="utf-8"))
 GUIDE = (
     ("", "Quick start", "Quick start"),
     ("beats", "Drums & steps", "Drums and sequencing"),
-    ("sounds", "Sounds & samples", "Synths, samples and acid"),
+    ("sounds", "Sounds & acid", "Synth sounds and acid"),
     ("modulation", "Modulation", "Modulation in depth"),
     ("recording", "Recording", "Recording"),
     ("performance", "Live & song", "Playing live"),
