@@ -253,12 +253,11 @@ wait 20
 key 3 up
 wait 30
 expect tmute 0
-tap HOME
+tap SEQ   # (0.5: HOME no longer goes round by SETUP to the track's page: SEQ to the steps, ACID, the keys)
 wait 30
-tap HOME
+tap SEQ
 wait 30
-expect page 13
-tap HOME
+tap SEQ
 wait 30
 expect page 5
 # T4's EDIT page: TYPE to POLY, and no further (the SAMPLER beyond it went in 0.5); LEVEL down 20; SEQ three times

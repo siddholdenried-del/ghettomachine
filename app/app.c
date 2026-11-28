@@ -7036,7 +7036,7 @@ static void mix_knob(int k, int32_t e)    /* the mixer: K1..K4 are the drums, T2
         mix_turn(k, ui.mixpage, e);
 }
 
-/* ---- the QUICK MIXER (HOME, then HOME again): the track picked (a track key: one press), its K1 LEVEL, K2 REVERB,
+/* ---- the QUICK MIXER (HOME, then HOME again; HOME once more: PATTERNS): the track picked (a track key: one press), its K1 LEVEL, K2 REVERB,
  * K3 DELAY, K4 PAN (the mixer's own values: mix_turn); the perform keys (black 5-11) as on PATTERNS. Its white keys
  * are moves held on that track (0.5). On T2-T4: 1-4 its filter and sends (syn_perform), 5-12 its FX (syn_fx: GATE 1/16
  * and 1/8T, WOBBLE, AUTOPAN, PITCH DIVE, RISER, CRUSH, on the beat), 13-16 its octave (syn_perform). On the drums (their
@@ -9438,11 +9438,16 @@ static void input(void)
         else
             ed_back(ED_ENV);
     }
-    if (pressed >> B_HOME & 1u)           /* HOME: the patterns, the quick mixer, SETUP, then back */
-        ui.page = (uint8_t)(ui.page == PG_HOME ? PG_QMIX : ui.page == PG_QMIX ? PG_SETUP
-                            : ui.page == PG_SETUP ? home_page(ui.trk) : PG_HOME);
+    if (pressed >> B_HOME & 1u) {         /* HOME (0.5): PATTERNS and the QUICK MIXER, turn about; GLO + HOME: SETUP */
+        if (btn >> B_GLO & 1u)
+            ui.page = (uint8_t)(ui.page == PG_SETUP ? PG_HOME : PG_SETUP);
+        else
+            ui.page = (uint8_t)(ui.page == PG_HOME ? PG_QMIX : PG_HOME);
+    }
     if (pressed >> B_GLO & 1u) {          /* the mixer: LEVEL, PAN, REVERB, DELAY; the master bus's pages; then back */
-        if (btn >> B_REC & 1u) {          /* REC + GLO: the track's part erased, to record again */
+        if (btn >> B_HOME & 1u) {         /* HOME + GLO: SETUP (as GLO + HOME) */
+            ui.page = (uint8_t)(ui.page == PG_SETUP ? PG_HOME : PG_SETUP);
+        } else if (btn >> B_REC & 1u) {          /* REC + GLO: the track's part erased, to record again */
             ui.rec_used = ui.rec_shown = 1;
             part_erase();
             ui.redraw = 1;
@@ -13348,11 +13353,11 @@ static const char *help_text(void)
         return "WHITE: SCENE   PAD 1-4: MUTE TRACK\nPAD + WHITE: THAT TRACK'S CLIP ONLY\n"
                "PAD + OCT-: STOP IT   PAD + OCT+: SOLO\nWHITE + K1 / K2: FOLLOW ACTION\n"
                "BLACK 5-11 HELD: PERFORM KEYS (K1)\nOCT-: TAP TEMPO   OCT+ HELD: TAPE STOP\n"
-               "SEL + SELECT: NUDGE\nHOME: QUICK MIXER, SETUP";
+               "SEL + SELECT: NUDGE\nHOME: QUICK MIXER   GLO + HOME: SETUP";
     case PG_QMIX:
         return "PAD 1-4: THE TRACK (NO MUTE HERE)\nK1-K4: LEVEL REVERB DELAY PAN\n"
-               "DRUMS: WHITE 1-11 MUTE LANES\nT2-T4: WHITE HELD: FILTER, SENDS,\n   ROLL, STUTTER, OCTAVE\n"
-               "BLACK 5-11 HELD: PERFORM KEYS";
+               "WHITE HELD: FILTER, SENDS, GATE, WOBBLE,\n   PAN, FREEZE, CRUSH; DRUMS ROLL AND\n"
+               "   STUTTER, T2-T4 DIVE, RISER, OCTAVE\nBLACK 5-11 HELD: PERFORM KEYS\nHOME: PATTERNS   GLO + HOME: SETUP";
     case PG_MIX: case PG_FX: case PG_MST: case PG_V3_BUS:
         return "SELECT: PAGES (MIXER ON TO MASTER)\nSAME BUTTON AGAIN: BACK\nSEL + GLO: THE MASTER BUS\n"
                "SEL + FX: THE TRACK'S INSERT (T2-T4)\nRETURNS: PAST THE MIXER'S DELAY PAGE";
@@ -13368,8 +13373,9 @@ static const char *help_text(void)
                       "   (50: THE STYLE AS IT COMES)\nSELECT: MORE (PERC FILL ACCENT), LINE\n"
                       "SEQ: BACK TO THE STEPS";
     case PG_SETUP:
-        return "SELECT: SETUP, MIDI, BT AUDIO, CPU\nK1 CLOCK   K2 SOUNDS PER PATTERN\nK3 USB PORT   K4 MIX PER PATTERN\n"
-               "MIDI: K1 SEQ OUT (THE SEQUENCER'S\n   NOTES SENT)   K2 BLUETOOTH";
+        return "SELECT: SETUP, MIDI, BT AUDIO, CPU, TIMING\nK1 CLOCK   K2 SOUNDS PER PATTERN\nK3 USB PORT   K4 MIX PER PATTERN\n"
+               "MIDI: K1 SEQ OUT (THE SEQUENCER'S\n   NOTES SENT)   K2 BLUETOOTH\nTIMING: K1 LAUNCH   K2 OUTPUT DELAY\n"
+               "GLO + HOME, OR HOME: OUT";
     default:
         return "SELECT: PAGES OR THE CURSOR";
     }

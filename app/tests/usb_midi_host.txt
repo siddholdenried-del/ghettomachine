@@ -1,12 +1,12 @@
 # Use the same entry point as the physical panel. USB alone supplies no controller power.
 wait 300
 expect usbh 0
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
+release GLO
+wait 80   # (the clock tests below are timed from here: the old HOME, HOME, HOME took this long)
 expect page 13
 turn K3 1
 wait 50

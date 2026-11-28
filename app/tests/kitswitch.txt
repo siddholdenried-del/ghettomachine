@@ -29,18 +29,16 @@ wait 200
 expect stem1 >-700
 wait 3000
 # ---- a scene with its own kit: pattern 1 on the 808, pattern 2 on the 909 (SOUNDS PER PATTERN)
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 spin K2 1
 wait 30
 expect sounds 1
-tap HOME
-wait 30
 tap HOME
 wait 30
 expect page 3

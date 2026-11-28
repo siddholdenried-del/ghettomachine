@@ -48,12 +48,12 @@ expect nsteps2 >3
 # ---- Song Position: MIDI CLOCK followed (SETUP K1 twice); position 8 sixteenths, then Continue: from step 9
 turn ALGO -1
 wait 30
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 spin K1 2
 wait 30

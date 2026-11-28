@@ -28,19 +28,19 @@ wait 30
 key 0 up
 wait 60
 expect pat 1
-# ---- SETUP (HOME twice more), K4: on
-tap HOME
+# ---- SETUP (GLO + HOME), K4: on
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 spin K4 1
 wait 30
 expect mixpp 1
 shot mix_pattern_setup.png
 # scene 2 takes what was playing (T2 at 80); there T2 down to 40 and BongVerb's DECAY up to 100
-tap HOME
-wait 30
 tap HOME
 wait 30
 expect page 3

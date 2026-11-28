@@ -287,8 +287,12 @@ wait 40
 expect qmheld 16405
 expect pfx3 1
 expect poct3 1
-tap HOME
-wait 60
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
+wait 30
+release GLO
+wait 20
 expect page 13
 expect qmheld 0
 expect pcut3 0
@@ -303,8 +307,6 @@ wait 30
 expect qmheld 0
 expect voices3 0
 # ... on another track (back to the QUICK MIXER: from SETUP, back, PATTERNS, QUICK MIXER)
-tap HOME
-wait 30
 tap HOME
 wait 30
 tap HOME

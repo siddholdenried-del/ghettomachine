@@ -103,10 +103,12 @@ expect preset2 24
 tap HOME
 wait 30
 expect page 3
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 spin K2 1
 wait 30
@@ -130,8 +132,6 @@ reboot
 wait 600
 expect preset2 144
 expect psnd1_2 1
-tap HOME
-wait 40
 expect page 3
 key 3 down
 wait 30

@@ -54,12 +54,12 @@ wait 100
 expect fxasleep 0
 midi 82 3C 00
 # ---- SETUP, SELECT: the CPU by stage; every stage measured while it plays
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 expect setupview 0
 turn SELECT 3   # (0.5: past the MIDI and BT AUDIO views)

@@ -1,12 +1,12 @@
 # Two unslotted mixed maps sharing one base preset survive scene switching and project reload.
 expect demode_0 1                 # (the stock 808 / 909: the DrumEngine has its own suites)
 wait 600
-tap HOME
+press GLO
+wait 20
+tap HOME   # (0.5: GLO + HOME: SETUP)
 wait 30
-tap HOME
-wait 30
-tap HOME
-wait 30
+release GLO
+wait 20
 expect page 13
 spin K2 1
 wait 30

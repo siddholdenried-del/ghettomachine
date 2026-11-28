@@ -41,9 +41,11 @@ key 10 up
 wait 140
 expect pfon 0
 # ---- OUTPUT DELAY 250 ms (SETUP > TIMING, K2): ROLL repeats the step heard, two sixteenths back
-tap HOME
+press GLO
 wait 20
-tap HOME
+tap HOME   # (0.5: GLO + HOME: SETUP)
+wait 30
+release GLO
 wait 20
 expect page 13
 turn SELECT 4
@@ -55,9 +57,7 @@ shot timing.png
 turn SELECT -4
 wait 30
 tap HOME
-wait 20
-tap HOME
-wait 20
+wait 30
 expect page 3
 key 10 down
 wait 150
