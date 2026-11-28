@@ -86,6 +86,9 @@ static const char *trial_pad_name(int kit, int pad)
 #define LK_PROB 0x7Fu                     /* lock_t.param: the step's chance, either kit */
 #define LK_VEL 0x7Du                      /* lock_t.param: the hit's velocity (0.5), 1..127 (none: normal, or its accent) */
 #define LK_SUB 0x7Eu                      /* lock_t.param: the step's substeps (0.5), 2..4: it plays that many times */
+#define LK_COND 0x7Bu  /* spare non-pot lock: 1 = first pass, 2..8 = every N passes */
+#define IL_COND 0x7Du  /* spare instrument lock, same values */
+_Static_assert(SP_NUM <= IL_COND, "condition must not overlap synth parameters");
 #define LK_NUDGE 0x7Cu                    /* lock_t.param: the hit late (0.5), 1..15 sixteenths of its step */
 #define IL_NUDGE 0x7Eu                    /* ilock_t.param: an instrument step late, the same */
 #define IL_X0 0x70u                       /* ilock_t.param IL_X0 + XL_*: the step's LFO 1 RATE (its division, synced) and
@@ -2242,6 +2245,7 @@ static struct {
         volatile int32_t step;            /* the step playing now (0..len-1), -1 before the first */
         volatile float frac;              /* how far into the step, 0..1 (recording rounds by it) */
         float to_next;                    /* samples until the next step */
+        uint32_t pass;                    /* zero-based current pass of this clip */
         float dur;                        /* this step's length, samples */
     } t[NTRK];
     int8_t skip_once[NPADS];              /* drums: a step a recorded hit already played: left once */
@@ -2357,10 +2361,25 @@ static uint32_t rnd100(void)              /* 0..99 */
     return chance_rng % 100u;
 }
 
-static int chance_skips(const dpart_t *p, int step, int pad)   /* the step's chance says no this time */
+static int condition_skips(int c, uint32_t pass)
 {
-    int i = lock_find(p, step, pad, LK_PROB);
-    return i >= 0 && (int)rnd100() >= LK(p)[i].val;
+    if (c == 1)
+        return pass != 0;
+    return c >= 2 && c <= 8 && pass % (uint32_t)c != (uint32_t)(c - 1);
+}
+
+static int chance_skips(const dpart_t *p, int step, int pad, uint32_t pass)
+{
+    const lock_t *l = LK(p);
+    int i, chance = -1;
+    for (i = 0; i < p->nlk; ++i)
+        if (l[i].step == step && l[i].pad == pad) {
+            if (l[i].param == LK_COND && condition_skips(l[i].val, pass))
+                return 1;
+            if (l[i].param == LK_PROB && chance < 0)
+                chance = l[i].val;
+        }
+    return chance >= 0 && (int)rnd100() >= chance;
 }
 
 static float base_step(int tr)            /* a step of the track's part without swing, samples */
@@ -2550,8 +2569,10 @@ static void seq_drum(void)                /* audio interrupt: the drum part's ne
 {
     dpart_t *p = dcur();
     int next = sq.t[TR_DRUM].step + 1, pad, ps, muted = (int)(proj.tmute & 1u);
-    if (next >= p->len)
+    if (next >= p->len) {
         next = 0;
+        sq.t[TR_DRUM].pass++;
+    }
     sq.t[TR_DRUM].step = next;
     sq.t[TR_DRUM].dur = step_samples(TR_DRUM, next);
     ps = next;
@@ -2576,7 +2597,7 @@ static void seq_drum(void)                /* audio interrupt: the drum part's ne
             sq.skip_once[pad] = -1;
             continue;
         }
-        if (muted || chance_skips(p, ps, pad))
+        if (muted || chance_skips(p, ps, pad, sq.t[TR_DRUM].pass))
             continue;
         locks_apply(p, ps, pad);
         {
@@ -2607,8 +2628,10 @@ static void seq_inst(int tr)              /* audio interrupt: an instrument part
     const nstep_t *s;
     int next = sq.t[tr].step + 1, i, slide_in = sq.slid[tr], marks, ps;
     int32_t gate;
-    if (next >= p->len)
+    if (next >= p->len) {
         next = 0;
+        sq.t[tr].pass++;
+    }
     sq.t[tr].step = next;
     sq.t[tr].dur = step_samples(tr, next);
     sq.t[tr].to_next += sq.t[tr].dur;
@@ -2621,7 +2644,12 @@ static void seq_inst(int tr)              /* audio interrupt: an instrument part
         sq.iskip[tr] = -1;
         return;
     }
-    if ((proj.tmute >> tr & 1u) || (ns_prob(s) < 100 && (int)rnd100() >= ns_prob(s)))
+    if (proj.tmute >> tr & 1u)
+        return;
+    i = ilock_find(p, ps, IL_COND);
+    if (i >= 0 && condition_skips(LK(p)[i].val, sq.t[tr].pass))
+        return;
+    if (ns_prob(s) < 100 && (int)rnd100() >= ns_prob(s))
         return;
     ilocks_apply(tr, p, ps);
     gate = note_gate_samples(tr, ps, p->len, s->gate);
@@ -2702,6 +2730,7 @@ static void roll_fire(void)               /* ROLL: each track's step as it was p
  * again when FILL is let go: the clip is where it would have been */
 static struct {
     uint8_t on;                           /* FILL held (as the interrupt last saw it) */
+    uint32_t pass;                        /* the underlying clip, not the fill */
     int16_t step;                         /* the clip's own step now */
     float to_next, dur;                   /* samples to its next, and that step's length */
 } fill_pos;
@@ -2709,6 +2738,7 @@ static struct {
 static void fill_pos_restart(void)        /* the drum clip from its step 1 (a scene, a clip started): its place too */
 {
     fill_pos.step = -1;
+    fill_pos.pass = 0;
     fill_pos.to_next = 0.0f;
     fill_pos.dur = 1.0f;
 }
@@ -2724,8 +2754,10 @@ static void fill_pos_run(uint32_t n)      /* audio interrupt, playing: n samples
         int next = fill_pos.step + 1;
         float base = 44100.0f * 60.0f / ((float)proj.bpm10 * 0.1f) * 0.25f * RATE_MUL[m->rate % NRATES];
         float sw = (float)swing_or(m->swing) * 0.01f;
-        if (next >= m->len)
+        if (next >= m->len) {
             next = 0;
+            fill_pos.pass++;
+        }
         fill_pos.step = (int16_t)next;
         fill_pos.dur = (next & 1) ? 2.0f * base * (1.0f - sw) : 2.0f * base * sw;   /* (step_samples, the clip's) */
         if (fill_pos.dur < 1.0f)
@@ -2739,6 +2771,8 @@ static void fill_pos_follow(void)         /* audio interrupt, a block's start: F
     int f = fill_on != 0;
     if (f && !fill_pos.on) {              /* pressed: the clip's place from here, underneath */
         fill_pos.step = (int16_t)sq.t[TR_DRUM].step;
+        fill_pos.pass = sq.t[TR_DRUM].pass;
+        sq.t[TR_DRUM].pass = 0;
         fill_pos.to_next = sq.t[TR_DRUM].to_next;
         fill_pos.dur = sq.t[TR_DRUM].dur;
         fill_pos.on = 1;
@@ -2746,6 +2780,7 @@ static void fill_pos_follow(void)         /* audio interrupt, a block's start: F
         fill_pos.on = 0;
         if (sq.playing && clip[TR_DRUM] >= 0 && fill_pos.to_next < 1e8f) {
             sq.t[TR_DRUM].step = fill_pos.step;
+            sq.t[TR_DRUM].pass = fill_pos.pass;
             sq.t[TR_DRUM].to_next = fill_pos.to_next;
             sq.t[TR_DRUM].dur = fill_pos.dur;
         }
@@ -2758,6 +2793,7 @@ static void seq_reset_tracks(void)
     sub_on = 0;
     for (t = 0; t < NTRK; t++) {
         sq.t[t].step = -1;
+        sq.t[t].pass = 0;
         sq.t[t].to_next = 0.0f;
         sq.t[t].dur = 1.0f;
         sq.t[t].frac = 0.0f;
@@ -2772,6 +2808,7 @@ static void seq_reset_tracks(void)
 static void track_restart(int t)          /* a track from its step 1, now */
 {
     sq.t[t].step = -1;
+    sq.t[t].pass = 0;
     sq.t[t].to_next = 0.0f;
     sq.t[t].dur = 1.0f;
     sq.t[t].frac = 0.0f;
@@ -2884,6 +2921,7 @@ static void seq_continue(void)            /* (as seq_begin) */
     }
     for (t = 0; t < NTRK; t++) {
         sq.t[t].step = cont.t[t].step;
+        sq.t[t].pass = cont.t[t].pass;
         sq.t[t].frac = cont.t[t].frac;
         sq.t[t].to_next = cont.t[t].to_next;
         sq.t[t].dur = cont.t[t].dur;
@@ -2902,7 +2940,8 @@ static void spp_set(int pos16)            /* a Song Position, sixteenths from th
         int s;
         for (s = 0; s < len; s++)
             loop += step_samples(t, s);
-        x = at - loop * (float)(int32_t)(at / loop);   /* into the part's loop */
+        cont.t[t].pass = (uint32_t)(at / loop);
+        x = at - loop * (float)cont.t[t].pass;   /* into the part's loop */
         for (s = 0; s < len && x >= step_samples(t, s) - 0.5f; s++)
             x -= step_samples(t, s);
         if (s >= len)
@@ -2945,6 +2984,7 @@ static void seq_stop(void)
         cont.pat = proj.pat;
         for (t = 0; t < NTRK; t++) {
             cont.t[t].step = sq.t[t].step;
+            cont.t[t].pass = sq.t[t].pass;
             cont.t[t].frac = sq.t[t].frac;
             cont.t[t].to_next = sq.t[t].to_next;
             cont.t[t].dur = sq.t[t].dur;
@@ -5760,6 +5800,94 @@ static nstep_t (*gen_borrow(void))[NSTEPS]
 _Static_assert((BORROW_GEN * 2u + 2u * NSTEPS * sizeof(nstep_t)) <= APP_CANVAS_PX * 2u, "the packer's and the generators' scratch fit the canvas");
 _Static_assert(2u * NSTEPS * sizeof(nstep_t) >= 4u * NSTEPS * sizeof(uint16_t), "the drum generator's four rows fit the generators' scratch");
 #define q_old gen_buf[1]
+
+/* Shift the active loop only. Rotating its records, not each field, keeps note metadata
+ * and all lock kinds together. A press/turn gesture banks one undo snapshot. */
+static void part_shift(int tr, int32_t e, uint32_t kind)
+{
+    int len = *part_len(tr), d = len ? ((e % len) + len) % len : 0, i;
+    uint32_t f;
+    if (!d || (tr == TR_DRUM && fill_on))
+        return;
+    undo_mark(kind);
+    f = plat_lock();
+    if (tr == TR_DRUM) {
+        dpart_t *p = dcur();
+        lock_t *l = LK(p);
+        for (int row = 0; row <= NPADS; ++row) {
+            uint32_t *bits = row == NPADS ? p->acc : p->hit[row], old[STEP_WORDS];
+            for (i = 0; i < STEP_WORDS; ++i) old[i] = bits[i];
+            for (i = 0; i < len; ++i) {
+                int to = i + d;
+            if (to >= len) to -= len;
+                if (bit_get(old, i)) bit_set(bits, to); else bit_clear(bits, to);
+            }
+        }
+        for (i = 0; i < p->nlk; ++i)
+            if (l[i].step < len) l[i].step = (uint8_t)((l[i].step + d) % len);
+        sub_on &= ~((1u << NPADS) - 1u);
+    } else {
+        ipart_t *p = ipart(tr);
+        ilock_t *l = LK(p);
+        uint8_t *keep = proj.gkeep[clip_of(tr)][tr - 1], old[NSTEPS / 8];
+        /* Three reversals: O(length), even for a long loop and a fast backwards turn. */
+        for (int r = 0; r < 3; ++r) {
+            int a = r == 2 ? d : 0, b = (r == 1 ? d : len) - 1;
+            for (; a < b; ++a, --b) {
+                nstep_t tmp = p->st[a];
+                p->st[a] = p->st[b];
+                p->st[b] = tmp;
+            }
+        }
+        for (i = 0; i < p->nlk; ++i)
+            if (l[i].step < len) l[i].step = (uint8_t)((l[i].step + d) % len);
+        for (i = 0; i < NSTEPS / 8; ++i) old[i] = keep[i];
+        for (i = 0; i < len; ++i) {
+            int to = i + d;
+            if (to >= len) to -= len;
+            uint8_t mask = (uint8_t)(1u << (to & 7));
+            if (old[i >> 3] >> (i & 7) & 1u) keep[to >> 3] |= mask;
+            else keep[to >> 3] &= (uint8_t)~mask;
+        }
+        sub_on &= ~(1u << (NPADS + tr - 1));
+    }
+    plat_unlock(f);
+    app_say("SHIFT", e > 0 ? "LATER" : "EARLIER");
+}
+
+static void held_condition(int32_t e)
+{
+    int s = ui.held_step, tr = ui.trk, j, n, failed = 0;
+    dpart_t *d = tr ? 0 : dcur();
+    ipart_t *p = tr ? ipart(tr) : 0;
+    uint32_t f;
+    if ((d && (fill_on || !bit_get(d->hit[ui.pad], s))) || (p && !p->st[s].note[0]))
+        return;
+    j = p ? ilock_find(p, s, IL_COND) : lock_find(d, s, ui.pad, LK_COND);
+    n = clamp((j < 0 ? 0 : p ? LK(p)[j].val : LK(d)[j].val) + e, 0, 8);
+    if (j < 0 && (!n || pat_nlk(&proj.p[edit_pat()]) >= PAT_LOCKS ||
+                   (p ? p->nlk : d->nlk) >= NLOCKS)) {
+        if (n) app_say("NO LOCK LEFT", "");
+        return;
+    }
+    if (!ui.held_used) undo_mark(0);
+    ui.held_used = 1;
+    f = plat_lock();
+    if (!n) lk_del(p ? (void *)p : (void *)d, j);
+    else if (p) failed = ilock_put(p, s, IL_COND, n);
+    else failed = lock_put(d, s, ui.pad, LK_COND, n);
+    plat_unlock(f);
+    if (failed) app_say("NO LOCK LEFT", "");
+    else {
+        char label[10];
+        if (n > 1) {
+            label[0] = 0;
+            text_cat(label, "EVERY ");
+            int_text(n, label + 6);
+        }
+        app_say("CONDITION", !n ? "ALWAYS" : n == 1 ? "FIRST PASS" : label);
+    }
+}
 
 static int q_to(int s, int g, int len)
 {
@@ -9033,8 +9161,10 @@ static void istep_knob(int k, int32_t e)
         preview(tr, s);
         return;
     }
-    /* PART TOOLS: every step */
-    for (i = 0; i < NSTEPS; i++)
+    /* PART TOOLS: the active loop only (hidden steps stay put). */
+    if (k == 1) { part_shift(tr, e, 6u); return; }
+    int active = k == 0 ? p->len : NSTEPS;
+    for (i = 0; i < active; i++)
         for (n = 0; n < NCHORD && p->st[i].note[n]; n++) {
             if (p->st[i].note[n] < lo) lo = p->st[i].note[n];
             if (p->st[i].note[n] > hi) hi = p->st[i].note[n];
@@ -9047,19 +9177,8 @@ static void istep_knob(int k, int32_t e)
         return;
     undo_mark(5u + (uint32_t)k);
     f = plat_lock();
-    if (k == 1) {                         /* SHIFT: the part's steps round, later for > 0 (their locks with them) */
-        int len = p->len ? p->len : 1, d = ((e % len) + len) % len, r;
-        for (r = 0; r < d; r++) {
-            nstep_t last = p->st[len - 1];
-            for (i = len - 1; i > 0; i--)
-                p->st[i] = p->st[i - 1];
-            p->st[0] = last;
-        }
-        for (i = 0; i < p->nlk; i++)
-            if (LK(p)[i].step < len)
-                LK(p)[i].step = (uint8_t)((LK(p)[i].step + d) % len);
-    } else {
-        for (i = 0; i < NSTEPS; i++) {
+    {
+        for (i = 0; i < active; i++) {
             nstep_t *q = &p->st[i];
             if (!q->note[0])
                 continue;
@@ -9537,6 +9656,10 @@ static void input(void)
         if ((btn >> B_SAVE & 1u) && !up) {   /* SAVE + OCT-: the track's sound as last saved */
             ui.save_used = 1;
             reload_sound();
+        } else if (ui.page == PG_SEQ && ui.held_step < 0 &&
+                   (btn >> B_SEL & 1u) && !(btn & ((1u << B_EDIT) | (1u << B_REC) | (1u << B_SEQ) | (1u << B_SAVE)))) {
+            ui.sel_used = 1;
+            part_shift(ui.trk, up ? 1 : -1, 0);
         } else if (ui.page == PG_PICK && !(btn & ((1u << B_EDIT) | (1u << B_REC)))) {
             ui.pick_oct = (int8_t)clamp(ui.pick_oct + (up ? 1 : -1), -3, 3);
         } else if ((btn >> B_SEQ & 1u) && ui.seq_prev != PG_PICK && !(btn >> B_REC & 1u) &&
@@ -9911,7 +10034,10 @@ static void input(void)
     inst = ui.trk != TR_DRUM;
     if ((e = plat_enc(EN_SELECT)) != 0 && ui.page != PG_PICK) { /* SELECT: the editor's pages (every editor's), a held
                                            * step's chance, the cursor */
-        if (ui.page == PG_V3_BUS) {
+        if (ui.page == PG_SEQ && ui.held_step >= 0 && (ui.btn >> B_SEL & 1u)) {
+            ui.sel_used = 1;
+            held_condition(e);
+        } else if (ui.page == PG_V3_BUS) {
             v3_bus_mode(e, 0);
         } else if (v6_voice_page()) {     /* a drum's editor: its pages (its preset: PRESETS) */
             if (ui.held_step >= 0) {

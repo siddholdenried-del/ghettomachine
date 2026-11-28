@@ -1,0 +1,60 @@
+listen
+wait 200
+key 0 down
+wait 30
+press SEL
+turn SELECT 1
+wait 30
+said CONDITION FIRST PASS
+release SEL
+turn ALGO 1
+wait 30
+key 0 up
+wait 30
+tap PLAY
+wait 6200
+expect subfires 1
+tap PLAY
+wait 200
+tap PLAY
+wait 6200
+expect subfires 1
+tap PLAY
+wait 200
+key 0 down
+wait 30
+press SEL
+turn SELECT 1
+wait 30
+said CONDITION EVERY 2
+release SEL
+key 0 up
+wait 30
+tap PLAY
+wait 6200
+expect subfires 2
+tap PLAY
+wait 200
+turn ALGO 1
+wait 30
+key 0 down
+wait 30
+press SEL
+turn SELECT 1
+wait 30
+said CONDITION FIRST PASS
+release SEL
+turn ALGO 1
+wait 30
+key 0 up
+wait 30
+tap SAVE
+wait 400
+expect dirty 0
+expect projfmt 14
+reboot
+wait 600
+tap PLAY
+wait 6200
+expect subfires 3
+tap PLAY

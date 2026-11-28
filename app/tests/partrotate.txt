@@ -1,0 +1,40 @@
+listen
+wait 200
+expect hit0_1 1
+press SEL
+tap OCT+
+release SEL
+wait 30
+said SHIFT LATER
+expect hit0_1 0
+expect hit0_2 1
+press EDIT
+tap OCT-
+release EDIT
+wait 30
+expect hit0_1 1
+expect hit0_2 0
+# A pad's ratchet+nudge are on a lock, not in its hit bitmap.
+key 0 down
+wait 30
+turn ALGO 2
+wait 30
+turn PRESET 3
+wait 30
+key 0 up
+wait 30
+expect nudge1_1 3
+press SEL
+tap OCT-
+release SEL
+wait 30
+expect hit0_16 1
+expect hit0_1 0
+expect nudge1_16 3
+expect nudge1_1 0
+press EDIT
+tap OCT-
+release EDIT
+wait 30
+expect hit0_1 1
+expect nudge1_1 3

@@ -862,3 +862,8 @@ little different in level** on the synth tracks: louder presets came down, quiet
 - The 303 generator: no 303-style transpose track. The beat generator keeps no steps (the 303's KEEP has no drum
   twin) and writes no ratchets. A part of any length, up to 128 steps, gets a line of that length, not a 16-step line repeated. The arpeggiator
   ignores slides (it plays each note as its own).
+
+### Step conditions and rotating a part
+On **STEPS**, hold a step and **SEL**, then turn **SELECT**: **Always**, **First Pass**, or **Every 2–8**. Every N fires on passes N, 2N, and so on, counted on that track’s own loop, not the arrangement bar. Start or relaunch begins at pass one; MIDI Continue resumes the position. When a condition allows a step, its ordinary chance still applies. The condition gates the whole hit or chord, including any nudge and substeps. Each non-default condition uses one slot in the pattern’s shared lock pool; clearing the step’s locks removes it. The project remains format 14; older builds do not play the new conditions.
+
+On **STEPS**, with no step held, hold **SEL** and press **OCT–/+** to rotate the selected part one step earlier/later. Hits, accents, notes, gates, nudges and locks move together. Rotation wraps inside the active pattern length; hidden steps are left alone. Each press is one undo (**EDIT + OCT–**); synth **PART TOOLS** also offers **SHIFT** and semitone **TRANSPOSE** (one undo per knob gesture). Drum sounds are not transposed.
