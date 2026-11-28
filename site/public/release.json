@@ -265,8 +265,8 @@
       "sha256": "c4fc02bbe685f3161e16c6233e7f7f1fb3a36f4de9c8a874103030b6751bcfa9"
     },
     "emu/app.wasm": {
-      "bytes": 834938,
-      "sha256": "a76ee810e4e9cae207ee38c815ebfff0e9c4e9f18f8adf855090ee34403b4f60"
+      "bytes": 848863,
+      "sha256": "2acf42d0fb34b086ad9210a88ddb42ef8a63d352c0561396011834168743306e"
     },
     "emu/app_worklet.js": {
       "bytes": 210,
@@ -274,7 +274,7 @@
     },
     "emu/index.html": {
       "bytes": 46364,
-      "sha256": "9b26058d0db60a645c5d8bf524a72114f4d5b2c723fc2563a1502e51dfd82fa4"
+      "sha256": "8daf9c23ab2c3a0d2ac8690bb1c1fc0b6abac13b72fb2afc737b77b010690590"
     },
     "emu/parts/midi.js": {
       "bytes": 4429,
@@ -317,44 +317,44 @@
       "sha256": "e205d8b375cf94cef107f04849f7d326db70aa8ea9f0882b0ff569e7084dddbd"
     },
     "guide/beats/index.html": {
-      "bytes": 32961,
-      "sha256": "1d7a644e2bfe6f3c1138eb3527b99db3004c7c8c8b04eb267dabd8f441a8261c"
+      "bytes": 35027,
+      "sha256": "652263d54b45b967de86dc3f42e1913b961dff5b7aea78f02b087354304fc1ff"
     },
     "guide/index.html": {
-      "bytes": 28127,
-      "sha256": "89825307a0e4b04974b7021815851e5a8b8fd41e13b79cd545bd6906bd49f433"
+      "bytes": 28101,
+      "sha256": "201ff7fc83b91686282d6c9510b5d5e66b92f27e00f6b944410463d7ff868891"
     },
     "guide/mixer/index.html": {
-      "bytes": 24319,
-      "sha256": "b723a52576d9ca1a4288bd9460a982ee93e45f8a765887d92f62def5631578e4"
+      "bytes": 23794,
+      "sha256": "e004add17c1dd5a11e601abe347a180774179026bfe81622b738ec3b10aa73e5"
     },
     "guide/modulation/index.html": {
-      "bytes": 39564,
-      "sha256": "97d053e619f6deab9f40d8214e185dc0275d8ddf3fbdcffb6bdb994ae46b6c98"
+      "bytes": 39003,
+      "sha256": "fc812624b60eb65a5458b760fbdbc656dd125c0ad6969dc5a3ec8a9db22623e4"
     },
     "guide/performance/index.html": {
-      "bytes": 23134,
-      "sha256": "ccacd4c6731cf7349d38c1d06a1b35384f45159481c705a54fc34f5d07693d9e"
+      "bytes": 23886,
+      "sha256": "ded76879088a5ba4b41396a886398431d9e0cc54af35041d76c35841d2a04c64"
     },
     "guide/recording/index.html": {
-      "bytes": 26565,
-      "sha256": "4c373598ac930ea341a958d7898f334a3aa3c4263e1d169118a058ad86b58e1d"
+      "bytes": 24589,
+      "sha256": "7323c7d3f945cc69fa38b6a2112ec6f4235e24ec07bacad4f9c745637d1ae6e4"
     },
     "guide/reference/index.html": {
-      "bytes": 54632,
-      "sha256": "71fbee7859cde2061e85b5a0716094abdc3edfabf232daae4b42f6ac52d99e07"
+      "bytes": 52866,
+      "sha256": "9577a7b6e9c37da8acfa8dbbacf62ba6485157e975db15e36dd95c3340fcfdac"
     },
     "guide/setup/index.html": {
-      "bytes": 31848,
-      "sha256": "3acb1d97b70d1d7b0a0a6ba7a900d2e215c787e94926e29086a9edb6454b6c6c"
+      "bytes": 31585,
+      "sha256": "3e3709bc03a93df733dbbd5ad8fc723c4abeecf265414e42196bffb3c56b48d6"
     },
     "guide/sounds/index.html": {
-      "bytes": 28238,
-      "sha256": "e9090e7185ff79f3283a466f72397db440f38612f5d4db18b59707820c1f381a"
+      "bytes": 27739,
+      "sha256": "115d89ecdb605adbd92731d1c4e0f4d72596ca2f7583dcb2e06d0eb59c3d9f33"
     },
     "index.html": {
-      "bytes": 15016,
-      "sha256": "4a8b6d8c2d8894b92db0cd1b1dde9f49a4a40365ec3089abb879f9cb069a9fe6"
+      "bytes": 15012,
+      "sha256": "c31c0e2e33c0c2860e6fb893f4f15241e29259b0d0e54f54c5a647cbdfe60b10"
     },
     "technical/index.html": {
       "bytes": 75148,
@@ -365,15 +365,15 @@
   "schema": 1,
   "site": "https://ghettomachine.bongcult.com",
   "source": {
-    "emscripten": "7.0.0+777e6e5db7b4990bcaeb1b9998ed642cc84e6629",
-    "emulator_build_commit": "2f54cb6583cdfdb393d93a64170cd81b86ec7604",
-    "feature_source": "2f54cb6583cdfdb393d93a64170cd81b86ec7604",
+    "emscripten": "4.0.11+d3432e7a2a6585331c94b041973fb16c9f332ce4",
+    "emulator_build_commit": "38983f9527c8d94d4cb941f31310c4ea9369bdd4",
+    "feature_source": "38983f9527c8d94d4cb941f31310c4ea9369bdd4",
     "felucca_bsp": "2a5af3dfc8bccb92e37d48a3e7e0bf9a5827e51f",
     "fm1_base": "7337375c15e9db26f23b0c68a1db61429add2f48",
-    "provenance": "Browser build of the exact GhettoMachine main source and its pinned submodules: LFO 2's synced rates worked out once a tempo instead of per voice a tick (sound unchanged). The previous public emulator was 337dcddf7e13fee51fdd909435b0ab866d459bc7.",
-    "remote_main_predecessor": "cce02b54bef334b0af31022834385e85b4e6a272",
+    "provenance": "Browser build of the exact runtime tree at 38983f9 and the pinned fm1-base and Felucca BSP. Original BongDrums bus, BongSynth and BongMaster stages, mono voice priority, next-bar MIDI pattern launch, per-step pass conditions, loop rotation and signed synth transpose.",
+    "remote_main_predecessor": "f872c04fdadaa5e509420902cf4fc3b7583959b8",
     "repository": "https://github.com/siddholdenried-del/ghettomachine",
-    "runtime_tree": "bf2904b14bd8ca7192e0ecf82655a7aafb94a2ae"
+    "runtime_tree": "29dbef2df8788a49562890e165b2d81fa1174061"
   },
   "targets": {
     "device": {
@@ -381,6 +381,12 @@
       "downloads": [],
       "flashed": false,
       "hardware_tested": false,
+      "private_validation": {
+        "firmware_id": "6DD39B3E",
+        "package_sha256": "9debca490fe720ddc2b5b47deedd50f81ed5b8a025c91344eacebf188fdc261c",
+        "result": "Installed and boot-checked on one physical FM-1; 11% idle CPU, no late blocks or watchdog crash during the check; no project save. No public package or exhaustive stage benchmark.",
+        "source_runtime_commit": "38983f9527c8d94d4cb941f31310c4ea9369bdd4"
+      },
       "status": "not-distributed",
       "tested_for_this_release": false
     },
@@ -410,7 +416,7 @@
       "identity": "GHETTOMACHINE DEV",
       "path": "emu/app.wasm",
       "platform": "browser",
-      "sha256": "a76ee810e4e9cae207ee38c815ebfff0e9c4e9f18f8adf855090ee34403b4f60"
+      "sha256": "2acf42d0fb34b086ad9210a88ddb42ef8a63d352c0561396011834168743306e"
     }
   ]
 }
