@@ -191,6 +191,10 @@
     {
       "path": "guide/sounds/index.html",
       "literal": "An idle MONO track does not set aside a voice:"
+    },
+    {
+      "path": "guide/setup/index.html",
+      "literal": "The matching firmware build, <code>6DD39B3E</code>, was checked on one physical FM-1."
     }
   ],
   "manifest_path": "release.json",
@@ -216,7 +220,7 @@
     "felucca_bsp": "2a5af3dfc8bccb92e37d48a3e7e0bf9a5827e51f",
     "fm1_base": "7337375c15e9db26f23b0c68a1db61429add2f48",
     "provenance": "Browser build of the exact runtime tree at 38983f9 and the pinned fm1-base and Felucca BSP. Original BongDrums bus, BongSynth and BongMaster stages, mono voice priority, next-bar MIDI pattern launch, per-step pass conditions, loop rotation and signed synth transpose.",
-    "remote_main_predecessor": "f872c04",
+    "remote_main_predecessor": "f872c04fdadaa5e509420902cf4fc3b7583959b8",
     "repository": "https://github.com/siddholdenried-del/ghettomachine",
     "runtime_tree": "29dbef2df8788a49562890e165b2d81fa1174061"
   },
@@ -227,7 +231,13 @@
       "hardware_tested": false,
       "tested_for_this_release": false,
       "flashed": false,
-      "build_status": "not-built-for-this-browser-release"
+      "build_status": "not-built-for-this-browser-release",
+      "private_validation": {
+        "firmware_id": "6DD39B3E",
+        "package_sha256": "9debca490fe720ddc2b5b47deedd50f81ed5b8a025c91344eacebf188fdc261c",
+        "source_runtime_commit": "38983f9527c8d94d4cb941f31310c4ea9369bdd4",
+        "result": "Installed and boot-checked on one physical FM-1; 11% idle CPU, no late blocks or watchdog crash during the check; no project save. No public package or exhaustive stage benchmark."
+      }
     },
     "web": {
       "deployment": "GitHub main via existing Cloudflare Worker Builds",

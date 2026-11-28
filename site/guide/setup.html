@@ -61,6 +61,7 @@
 
 <h2 id="hardware-install">FM-1 hardware installation and recovery</h2>
 <p>This page documents the hardware workflow, not an install offer for the current preview. This update is for the browser groovebox only. It does not flash an FM-1 or provide a firmware download. GhettoMachine is replacement firmware for the M-VAVE FM-1. Save before updating, because the install restarts the device. Once an fm1-base or Felucca-based firmware is present, the fm1-base USB-MIDI installer can send the built GhettoMachine <code>.fwsc</code> package. It writes changed 4 KiB firmware sectors, not the boot code. The project store is separate from those writes.</p>
+<p><strong>Hardware check:</strong> The matching firmware build, <code>6DD39B3E</code>, was checked on one physical FM-1. It booted at 11% idle CPU with no late blocks or watchdog crash in that check. No project was saved. This was an install and idle health check, not a full live-set benchmark or a public download.</p>
 <p>Stock M-VAVE firmware needs a different first-install path: the documented build initially used an ESP32-S3 adapter with a backup and dry run before writing. The same hardware recovery path was used for stock firmware. Don't treat a stock FM-1 or a cut-off install as an ordinary USB update. Check the exact firmware and board before proceeding; see <a href="/technical/">the technical overview</a> and <a href="https://github.com/charlesvestal/fm1-base">fm1-base documentation</a>.</p>
 
 <h2 id="troubleshooting">Troubleshoot the symptom in front of you</h2>
