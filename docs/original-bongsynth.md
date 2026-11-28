@@ -20,3 +20,12 @@ controls and a successful render do not establish tonal compatibility.
 On the Mac, use `sh app/tests/original_voice.sh` for the independent DSP build
 and sanitizer assertions. Only a whole-block device trial establishes the
 latency and shed voice counts. The browser and plug-in are separate release gates.
+
+## FM-1 optimization
+
+Common low-pass control blocks can use specialized saw/sub, displaced-pulse
+or sine phase-modulation loops. They are specializations of the same
+oscillators and filter, not a second engine or a preset-based fallback.
+The FM-1 executes the voice renderer from its bounded fast code section.
+`original_voice.sh` compares the specialized code to the general math
+sample for sample for the factory bank, in addition to the sanitizer tests.

@@ -14,3 +14,14 @@ for name in synth_unit original_voice_bank; do
       -I"$d/dsp" -I"$d" "app/tests/$name.c" "$d/dsp/synth.c" -lm -o "$d/test"
     "$d/test"
 done
+# The fast control-block versions must produce the same sample bytes as the
+# general original renderer for every factory preset. There is no Classic arm.
+for mode in FAST GENERIC; do
+    flags=""
+    if [ "$mode" = GENERIC ]; then flags="-DBS_FORCE_GENERIC"; fi
+    "${CC:-cc}" -std=c99 -DPLAT_HOST -O2 -ffp-contract=off $flags \
+        -I"$d/dsp" -I"$d" app/tests/original_voice_bank.c "$d/dsp/synth.c" -lm -o "$d/check"
+    "$d/check" samples > "$d/$mode"
+done
+cmp "$d/FAST" "$d/GENERIC"
+echo 'All 129 presets: specialized and general original renderers match sample for sample'

@@ -613,7 +613,7 @@ GM_RAM static __attribute__((noinline)) void render_voice(int i, int32_t *out)
 {
     int t = vx[i].trk;
     const track_t *tp = vx[i].usep ? &vx[i].pv : &trk[t];
-    GM_FAR(bs_render)(tp, &vv[i], out, &vx[i].m, tk[t].v[SP_LEGATO] == 2);
+    bs_render(tp, &vv[i], out, &vx[i].m, tk[t].v[SP_LEGATO] == 2);
 }
 
 void syn_perform(int t, int cut, float rev, float dly, int oct)

@@ -50,13 +50,17 @@ GM_INLINE const int16_t *bs_bank(uint32_t inc)
     while (bank < 8 && inc > edge) { edge <<= 1; ++bank; }
     return bs_saws[bank];
 }
+GM_INLINE int32_t bs_pulse(const int16_t *table, uint32_t p, uint32_t width)
+{
+    return ((bs_lookup(table,p) - bs_lookup(table,p+width)) * 187) >> 8;
+}
 GM_INLINE int32_t bs_osc(int wave, const int16_t *bank, uint32_t phase, uint32_t width)
 {
     switch (wave) {
     case 0: case 5: return bs_lookup(bank, phase);
     case 1: width = 0x80000000u; /* square shares the displaced saws */
         /* fall through */
-    case 4: return ((bs_lookup(bank, phase) - bs_lookup(bank, phase+width)) * 187) >> 8;
+    case 4: return bs_pulse(bank,phase,width);
     case 2: {
         uint32_t t = phase >> 16;
         return (int32_t)((t < 32768 ? t : 65535-t) << 1) - 32767;
@@ -103,7 +107,7 @@ GM_INLINE float bs_acid_drive(float x) {
 
 /* One renderer for every voice. Oscillator shape is data, never an engine
  * selector. The three phases, filter state and PRNG are all voice-local. */
-static __attribute__((noinline)) void bs_render(const track_t *track, voice_t *state,
+GM_RAM static __attribute__((noinline)) void bs_render(const track_t *track, voice_t *state,
                                                 int32_t *out, const vmod_t *m, int slide)
 {
     const int16_t *p = track->p;
@@ -145,6 +149,52 @@ static __attribute__((noinline)) void bs_render(const track_t *track, voice_t *s
     if (!rng) rng = 0x75e994bdu ^ (state->age | 1u);
     float env = (float)m->amp0*(1.0f/32767),
           ramp = (float)(m->amp1-m->amp0)*(1.0f/(32767*SYN_CTL));
+#ifndef BS_FORCE_GENERIC
+    // Specialize the hot, feature-light blocks of this same renderer. Keep
+    // identical phase, filter and amplitude math; do not dispatch by preset.
+#define BS_FAST_LP(SOURCE) do { \
+    for (unsigned j=0; j<SYN_CTL; ++j) { \
+        a += inc; b += inc_b; c += inc >> 1; \
+        SOURCE \
+        float hp = x - s2; \
+        float band = a1*s1 + a2*hp; \
+        float low = s2 + a2*s1 + a3*hp; \
+        s1 = 2.0f*band - s1; \
+        s2 = 2.0f*low - s2; \
+        env += ramp; \
+        out[j] += (int32_t)(bs_limit(low,-2.0f,2.0f)*env*65536.0f); \
+    } \
+    goto write_voice; \
+} while (0)
+    if (!p[P_FTYPE] && !shape && !noise && ring == 0.0f) {
+        if (acid && !has_b) {
+            float sub_gain = sub*(1.0f/32768), pre = 1.20f + .95f*gr;
+            BS_FAST_LP(
+                float x = (float)bs_lookup(ba,a)*(1.0f/32768);
+                x += (float)bs_lookup(bs_sine,c)*sub_gain;
+                x = bs_acid_drive(x*pre);
+            );
+        }
+        if (wave == 4 && wave_b == 4 && ab > 0.0f && pm == 0 && sub == 0.0f && gr == 0.0f) {
+            BS_FAST_LP(
+                float va = (float)bs_pulse(ba,a,width)*(1.0f/32768);
+                float vb = (float)bs_pulse(bb,b,width)*(1.0f/32768);
+                float x = va + ab*(vb-va);
+            );
+        }
+        if (wave == 3 && wave_b == 3 && ab == 0.0f && sub == 0.0f && gr == 0.0f) {
+            if (pm) {
+                BS_FAST_LP(
+                    uint32_t offset = (uint32_t)bs_lookup(bs_sine,b)*pm;
+                    float x = (float)bs_lookup(bs_sine,a+offset)*(1.0f/32768);
+                );
+            } else {
+                BS_FAST_LP(float x = (float)bs_lookup(bs_sine,a)*(1.0f/32768););
+            }
+        }
+    }
+#undef BS_FAST_LP
+#endif
     for (unsigned j=0; j<SYN_CTL; ++j) {
         a += inc;
         b += inc_b;
@@ -153,7 +203,7 @@ static __attribute__((noinline)) void bs_render(const track_t *track, voice_t *s
         int32_t osc_b = has_b ? bs_osc(wave_b,bb,b,width) : 0;
         /* Signed modulation converted modulo 2^32, including negative phase. */
         uint32_t mod = (uint32_t)osc_b * pm;
-        int32_t osc_a = sync ? osc_b : bs_osc(wave,ba,a+mod,width);
+        int32_t osc_a = sync ? (pm ? bs_osc(wave_b,bb,b+mod,width) : osc_b) : bs_osc(wave,ba,a+mod,width);
         float va = (float)osc_a*(1.0f/32768), vb = (float)osc_b*(1.0f/32768);
         float x = va + ab*(vb-va);
         if (ring > 0.0f) x += ring*(va*vb-x);
@@ -175,6 +225,9 @@ static __attribute__((noinline)) void bs_render(const track_t *track, voice_t *s
         env += ramp;
         out[j] += (int32_t)(bs_limit(y,-2.0f,2.0f)*env*65536.0f);
     }
+#ifndef BS_FORCE_GENERIC
+write_voice:
+#endif
     state->ph[0]=a; state->ph[1]=b; state->ph[2]=c; state->seed=rng;
     /* Keep idle filter state out of the subnormal range. */
     state->integrator[0] = bs_abs(s1) < 1.e-19f ? 0 : s1;

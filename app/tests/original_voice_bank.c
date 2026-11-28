@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 
-static int render(int p)
+static int render(int p, int samples)
 {
     int8_t knobs[SP_NUM];
     float l[SYN_CTL], r[SYN_CTL], rv[SYN_CTL], dl[SYN_CTL];
@@ -20,6 +20,10 @@ static int render(int p)
         syn_half(0);
         syn_half(1);
         syn_mix(l,r,rv,dl);
+        if (samples) {
+            if (fwrite(l, sizeof *l, SYN_CTL, stdout) != SYN_CTL ||
+                fwrite(r, sizeof *r, SYN_CTL, stdout) != SYN_CTL) return 0;
+        }
         for (int i=0; i<SYN_CTL; ++i) {
             if (!isfinite(l[i]) || !isfinite(r[i])) return 0;
             float m=fmaxf(fabsf(l[i]),fabsf(r[i]));
@@ -32,10 +36,12 @@ static int render(int p)
     }
     return 1;
 }
-int main(void) {
+int main(int argc, char** argv) {
+    (void)argv;
+    const int samples = argc > 1;
     syn_init();
     for (int p=0; p<syn_presets(); ++p)
-        if (!render(p)) { fprintf(stderr,"FAIL: preset %d\n",p); return 1; }
-    printf("%d factory presets passed finite, sounding mono/chord and release smoke\n",syn_presets());
+        if (!render(p, samples)) { fprintf(stderr,"FAIL: preset %d\n",p); return 1; }
+    if (!samples) printf("%d factory presets passed finite, sounding mono/chord and release smoke\n",syn_presets());
     return 0;
 }
