@@ -552,7 +552,25 @@ static int drum_lfo_moved;                /* the last hit's move by the drums' L
 #define MO_N 24
 static struct { uint8_t on, ch, note; int32_t left; } mo[MO_N];
 static uint8_t mo_n;                      /* notes out now (mo_tick is skipped at 0) */
-static const uint8_t PAD_GM[NPADS];
+/* Legacy rhythm roles, not stored step indices. BongDrums moved clap and the
+ * hats; all stored/editable lanes retain their existing physical order. */
+enum { D_KICK, D_SNARE, D_LOW, D_MID, D_HIGH, D_RIM, D_CLAP, D_CLOSED, D_OPEN, D_CRASH, D_RIDE };
+static int drum_role_pad(int role)
+{
+    static const uint8_t bongdrums[NPADS] = {0, 1, 3, 4, 5, 9, 2, 6, 7, 8, 10};
+    return V3ON ? bongdrums[role] : role;
+}
+
+static uint8_t drum_midi_note(int pad)
+{
+    static const uint8_t bongdrums[NPADS] = {36, 38, 39, 41, 45, 48, 42, 46, 49, 37, 51};
+#ifdef PLAT_HOST
+    static const uint8_t stock[NPADS] = {36, 38, 41, 45, 48, 37, 39, 42, 46, 49, 51};
+    if (!V3ON)
+        return stock[pad];
+#endif
+    return bongdrums[pad];
+}
 static int seq_out(void) { return (int)(proj.mflags & 1u); }
 /* (0.5) OUTPUT DELAY (SETUP > TIMING K2): how late the sound reaches the player (Bluetooth audio, a computer
  * monitoring the USB audio), 0..310 ms in tens (mflags bits 3-7: 0 in every older save). A perform key or a mute is
@@ -612,7 +630,7 @@ static void mo_flush(void)                /* the sequencer stopped (or SEQ OUT t
         if (mo[i].on)
             mo_off(i);
 }
-static void mo_pad(int pad, float v) { mo_note(9, PAD_GM[pad], (int)(v * 100.0f), 2205); }
+static void mo_pad(int pad, float v) { mo_note(9, drum_midi_note(pad), (int)(v * 127.0f + 0.5f), 2205); }
 
 static void pad_fire(int pad, float vel)
 {
@@ -3057,21 +3075,20 @@ static void midi_scene_pick(unsigned n)
 static int gm_pad(uint32_t note)
 {
     switch (note) {
-    case 35: case 36: return 0;
-    case 38: case 40: return 1;
-    case 41: case 43: return 2;
-    case 45: case 47: return 3;
-    case 48: case 50: return 4;
-    case 37: return 5;
-    case 39: return 6;
-    case 42: case 44: return 7;
-    case 46: return 8;
-    case 49: case 52: case 55: case 57: return 9;
-    case 51: case 53: case 56: case 59: return 10;
+    case 35: case 36: return drum_role_pad(D_KICK);
+    case 38: case 40: return drum_role_pad(D_SNARE);
+    case 41: case 43: return drum_role_pad(D_LOW);
+    case 45: case 47: return drum_role_pad(D_MID);
+    case 48: case 50: return drum_role_pad(D_HIGH);
+    case 37: return drum_role_pad(D_RIM);
+    case 39: return drum_role_pad(D_CLAP);
+    case 42: case 44: return drum_role_pad(D_CLOSED);
+    case 46: return drum_role_pad(D_OPEN);
+    case 49: case 52: case 55: case 57: return drum_role_pad(D_CRASH);
+    case 51: case 53: case 56: case 59: return drum_role_pad(D_RIDE);
     default: return -1;
     }
 }
-static const uint8_t PAD_GM[NPADS] = {36, 38, 41, 45, 48, 37, 39, 42, 46, 49, 51};
 
 /* MIDI CLOCK followed: a clock's time is the block it came in (samples rendered: the same on the FM-1, which reads
  * MIDI once a block, and in the simulator), so each is up to a block (5.8 ms) late. The tempo is timed over the last
@@ -5190,7 +5207,7 @@ static void pad_play(int pad, uint32_t vel)   /* a pad played by hand: heard, se
             fx_key(drum_model(0), v);
     }
     plat_unlock(f);
-    plat_midi_send(0x09u | 0x99u << 8 | (uint32_t)PAD_GM[pad] << 16 | (vel ? vel : 1u) << 24, MIDI_TO);
+    plat_midi_send(0x09u | 0x99u << 8 | (uint32_t)drum_midi_note(pad) << 16 | (vel ? vel : 1u) << 24, MIDI_TO);
     if (ui.rec && (sq.playing || (ck.count > 0 && ck.count <= (int32_t)(bar_samples() * 0.125f)))) {
         /* to the nearest point of the grid (hold REC, QUANTIZE); one ahead is left once by the sequencer; in the
          * count-in's last half beat, on step 1 */
@@ -8727,7 +8744,7 @@ static const uint8_t DSTYLE[NDSTYLES][5][16] = {
      {10,3,10,3, 10,3,10,3, 10,3,10,3, 10,3,10,4}, {0,0,0,0, 0,0,2,0, 0,0,0,0, 0,0,3,0}},
 };
 static const uint8_t DPERC_W[16] = {0,1,0,1, 0,1,1,2, 0,1,0,2, 1,2,2,3};
-static const uint8_t DPERC_PAD[5] = {5, 2, 3, 4, 10};   /* rim, the toms, the second cymbal */
+static const uint8_t DPERC_PAD[5] = {D_RIM, D_LOW, D_MID, D_HIGH, D_RIDE};
 static dgen_t dgen_last;                  /* the settings a new part's first turn starts from */
 
 static dgen_t *dgen_of(void) { return &proj.dgen[clip_of(TR_DRUM)]; }
@@ -8754,6 +8771,9 @@ static void dgen_make(const dgen_t *g, int len, uint16_t *out)
 {
     const uint8_t (*w)[16] = DSTYLE[g->style % NDSTYLES];
     int s, m, j, k = len / 8 > 1 ? len / 8 : 1, fill0 = len >= 8 ? len - 4 : len;
+    const unsigned clap = 1u << drum_role_pad(D_CLAP);
+    const unsigned closed = 1u << drum_role_pad(D_CLOSED);
+    const unsigned open = 1u << drum_role_pad(D_OPEN);
     uint8_t ep[NSTEPS];
     for (s = 0; s < len; s++)
         ep[s] = 0;
@@ -8769,18 +8789,19 @@ static void dgen_make(const dgen_t *g, int len, uint16_t *out)
 #define DG_ON(i, wt, kn) (h[i] % 1000u < (uint32_t)(wt) * (uint32_t)(kn) * 2u)
         if (DG_ON(0, w[0][q], g->kick)) b |= 1u << 0;
         if (DG_ON(1, w[1][q], g->snare)) b |= 1u << 1;
-        if (DG_ON(2, w[2][q], g->snare)) b |= 1u << 6;
-        if (DG_ON(4, w[4][q], g->hats)) b |= 1u << 8;          /* the open hat in the closed one's place */
-        else if (DG_ON(3, w[3][q], g->hats)) b |= 1u << 7;
-        if (DG_ON(5, DPERC_W[q], g->perc * 2u)) b |= (uint16_t)(1u << DPERC_PAD[h[5] / 1000u % 5u]);
-        if (s >= fill0 && h[6] % 1000u < g->fill * 6u)       /* the fill: snare, or a tom falling */
-            b |= (uint16_t)(1u << ((h[6] / 1000u & 1u) ? 1 : 4 - (s - fill0) * 3 / 4));
+        if (DG_ON(2, w[2][q], g->snare)) b |= (uint16_t)clap;
+        if (DG_ON(4, w[4][q], g->hats)) b |= (uint16_t)open;
+        else if (DG_ON(3, w[3][q], g->hats)) b |= (uint16_t)closed;
+        if (DG_ON(5, DPERC_W[q], g->perc * 2u))
+            b |= (uint16_t)(1u << drum_role_pad(DPERC_PAD[h[5] / 1000u % 5u]));
+        if (s >= fill0 && h[6] % 1000u < g->fill * 6u)       /* the fill: snare, or descending toms */
+            b |= (uint16_t)(1u << drum_role_pad((h[6] / 1000u & 1u) ? D_SNARE : D_HIGH - (s - fill0) * 3 / 4));
         if (s == 0 && len >= 16 && h[6] % 1000u < g->fill * 4u)
-            b |= 1u << 9;                 /* a crash on the 1 */
+            b |= (uint16_t)(1u << drum_role_pad(D_CRASH));
 #undef DG_ON
         if (b && h[7] % 1000u < g->accent * ((q & 3) ? 3u : 10u))
             b |= DG_ACC;
-        if ((b >> 7 & 1u) && h[3] / 1000u % 1000u < (uint32_t)(g->kr >> 11) * 600u / 31u) {   /* ROLLS: mostly doubles */
+        if ((b & closed) && h[3] / 1000u % 1000u < (uint32_t)(g->kr >> 11) * 600u / 31u) {   /* ROLLS: mostly doubles */
             static const uint8_t RN[4] = {1, 1, 2, 3};
             b |= (uint16_t)(RN[h[3] >> 30] << 12);
         }
@@ -8794,31 +8815,37 @@ static void dgen_write(void)              /* the part's hits from its settings (
     dpart_t *p = dcur();
     int s, pad, len = p->len;
     uint32_t f;
+    const int closed = drum_role_pad(D_CLOSED), open = drum_role_pad(D_OPEN);
+    const uint16_t keep = dgen_of()->kr & 0x7FFu;
     dgen_make(dgen_of(), len, buf);
     f = plat_lock();
     for (s = 0; s < len; s++) {
-        const uint16_t keep = dgen_of()->kr & 0x7FFu;
+        unsigned generated = buf[s];
+        if ((keep >> closed & 1u) && bit_get(p->hit[closed], s))
+            generated &= ~(1u << open);
+        if ((keep >> open & 1u) && bit_get(p->hit[open], s))
+            generated &= ~(1u << closed);
         int kept_hit = 0;
         for (pad = 0; pad < NPADS; pad++) {
             if (keep >> pad & 1u) {       /* a lane KEPT: as it is */
                 kept_hit |= bit_get(p->hit[pad], s);
                 continue;
             }
-            if (buf[s] >> pad & 1u)
+            if (generated >> pad & 1u)
                 bit_set(p->hit[pad], s);
             else
                 bit_clear(p->hit[pad], s);
         }
-        if (buf[s] & DG_ACC)
+        if ((generated & DG_ACC) && (generated & 0x7FFu & ~keep))
             bit_set(p->acc, s);
         else if (!(kept_hit && bit_get(p->acc, s)))   /* (a kept hit's accent stays) */
             bit_clear(p->acc, s);
-        if (!(keep >> 7 & 1u)) {          /* the closed hat's rolls: its substeps, as the generator has them */
-            int j = lock_find(p, s, 7, LK_SUB);
+        if (!(keep >> closed & 1u)) {
+            int j = lock_find(p, s, closed, LK_SUB);
             if (j >= 0)
                 lock_del(p, j);
-            if (buf[s] >> 12 & 3u)
-                lock_put(p, s, 7, LK_SUB, (int)(buf[s] >> 12 & 3u) + 1);
+            if ((generated >> closed & 1u) && (generated >> 12 & 3u))
+                lock_put(p, s, closed, LK_SUB, (int)(generated >> 12 & 3u) + 1);
         }
     }
     plat_unlock(f);

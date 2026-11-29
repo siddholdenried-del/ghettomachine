@@ -745,6 +745,10 @@ the sound saved with the pattern it's on.
 
 - **In:** channel 10 plays the pads (General MIDI drum notes), channels 2–4 play T2–T4, and channel 1 plays the
   track picked.
+- **Drum notes (channel 10, in and out):** kick 36, snare 38, clap 39, low/mid/high toms 41/45/48,
+  closed/open hats 42/46, cymbal 49, perc 1/2 37/51. The percussion pads keep their note when their sound
+  changes. BEAT rolls belong to the closed hat; MIDI follows the hit's normal (88), accent (127), or locked velocity.
+  Existing saved hits stay in their lanes; regenerate a beat to pick up the corrected BEAT routing.
 - **MIDI is watched closely only while it's coming.** With nothing sending, the FM-1 looks for MIDI every fourth
   block of sound, so the first message after a silence can wait up to 23 ms; from then on (until 2 s after the last
   message) it looks every block, as before. An FM-1 played alone doesn't pay for the look each block.

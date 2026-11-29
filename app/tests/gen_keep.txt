@@ -105,11 +105,12 @@ spin K1 4
 wait 60
 expect dgen2 4
 expect hit1_9 1
-expect hits7 >5
+expect hits6 >5
 shot beat_trap.png
 # HATS to nothing, KICK to nothing: none of either
 spin K4 -100
 wait 60
+expect hits6 0
 expect hits7 0
 expect hits8 0
 spin K2 -100

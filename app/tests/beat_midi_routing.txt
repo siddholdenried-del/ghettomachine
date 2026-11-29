@@ -1,0 +1,100 @@
+# presets: new
+# Current BongDrums pad order must match physical pads and General MIDI.
+wait 600
+expect demode >0
+out
+key 1 down
+wait 20
+key 1 up
+expect_out USB 99 24 64
+out
+key 3 down
+wait 20
+key 3 up
+expect_out USB 99 26 64
+out
+key 5 down
+wait 20
+key 5 up
+expect_out USB 99 27 64
+out
+key 8 down
+wait 20
+key 8 up
+expect_out USB 99 29 64
+out
+key 10 down
+wait 20
+key 10 up
+expect_out USB 99 2D 64
+out
+key 13 down
+wait 20
+key 13 up
+expect_out USB 99 30 64
+out
+key 15 down
+wait 20
+key 15 up
+expect_out USB 99 2A 64
+out
+key 17 down
+wait 20
+key 17 up
+expect_out USB 99 2E 64
+out
+key 20 down
+wait 20
+key 20 up
+expect_out USB 99 31 65
+out
+key 22 down
+wait 20
+key 22 up
+expect_out USB 99 25 65
+out
+key 25 down
+wait 20
+key 25 up
+expect_out USB 99 33 65
+# Generate House, seed 1. Clap backbone is on 2 and 4, not Closed Hat.
+tap SEQ
+wait 50
+expect page 14
+spin K4 50
+wait 70
+expect dgen0 1
+expect hit2_5 1
+expect hit2_13 1
+expect hits8 0
+# Trap: MIDI note 42 must be closed hat, with rolls on that lane only.
+spin K1 4
+wait 70
+expect hit6_1 1
+expect hits8 0
+turn SELECT 1
+wait 50
+spin K4 31
+wait 70
+expect nlk >0
+# Route the generated pattern over SEQ OUT. Normal hits are 88, accents 127.
+press GLO
+wait 20
+tap HOME
+wait 30
+release GLO
+wait 20
+expect page 13
+turn SELECT 1
+wait 60
+expect setupview 1
+spin K1 1
+wait 30
+expect seqout 1
+out
+tap PLAY
+wait 2300
+expect_out USB 99 2A 58
+expect_out USB 99 2A 7F
+expect_out USB 89 2A 00
+tap PLAY
