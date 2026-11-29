@@ -86,6 +86,48 @@ static double m_lufs(void)
     return best > 0 ? -0.691 + 10 * log10(best) : -200;
 }
 
+/* Exact expansion sizing, old genre-kit count, and atomic tom selection.
+ * New settings and their names survive the existing patch serialization. */
+static int expanded_catalog_ok(void)
+{
+    int total = 0;
+    if (kit_genre_count() != 12 || KIT_MAX_RECIPES != 40) return 0;
+    for (int pad = 1; pad <= 11; ++pad) {
+        int count = kit_preset_count(pad);
+        if (count != (pad >= 10 ? 40 : 24)) return 0;
+        total += count;
+        for (int i = 0; i < count; ++i) {
+            const char *a = kit_preset_name(pad, i);
+            if (!a || !*a) return 0;
+            for (int j = 0; j < i; ++j)
+                if (!strcmp(a, kit_preset_name(pad, j))) return 0;
+        }
+    }
+    if (total != 296) return 0;
+    for (int chosen = 4; chosen <= 6; ++chosen)
+        for (int r = 12; r < kit_preset_count(chosen); ++r) {
+            KitPatch p = kit_default_patch();
+            if (!kit_preset_is_tom_trio(chosen, r) || !kit_preset_apply(&p, chosen, r)) return 0;
+            for (int pad = 1; pad <= 11; ++pad)
+                if (kit_preset_match(&p, pad) !=
+                    (pad >= 4 && pad <= 6 ? r : kit_genre_recipe(0, pad))) return 0;
+
+            float low = kit_tom_pitch_hz(4, kit_tom_controls(&p, 4));
+            float mid = kit_tom_pitch_hz(5, kit_tom_controls(&p, 5));
+            float high = kit_tom_pitch_hz(6, kit_tom_controls(&p, 6));
+            if (!(low > 0 && mid > low && high > mid)) return 0;
+            trial_init();
+            trial_restore(&p);
+            for (int pad = 4; pad <= 6; ++pad)
+                if (trial_recipe((unsigned)pad) != r) return 0;
+        }
+    /* A legacy genre's individual voice remains individually applicable. */
+    KitPatch old = kit_default_patch();
+    if (!kit_preset_apply(&old, 5, 1) || kit_preset_match(&old, 5) != 1 ||
+        kit_preset_match(&old, 4) != 0 || kit_preset_match(&old, 6) != 0) return 0;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const float vel = 88.0f / 127.0f;
@@ -96,6 +138,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[a], "--write") && a + 1 < argc) write = argv[++a];
         else if (!strcmp(argv[a], "--csv")) csv = 1;
     }
+    if (!expanded_catalog_ok()) { puts("FAIL expansion count, identity or matched toms"); return 1; }
     if (csv) printf("engine,pad,recipe,name,peak_dbfs,lufs100,target\n");
     for (int pad = 1; pad <= 11; pad++)
         for (int r = 0; r < kit_preset_count(pad); r++) {

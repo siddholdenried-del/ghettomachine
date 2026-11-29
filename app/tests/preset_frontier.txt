@@ -1,0 +1,45 @@
+# presets: new
+# The prior banks and user slots have the same saved IDs. The last new
+# factory patch uses the final free uint8_t ID; exercise its project roundtrip.
+wait 600
+expect preset2 9
+turn ALGO 1
+wait 30
+listen
+press SEL
+wait 20
+turn PRESET 6
+wait 80
+expect preset2 145
+said ACID AND SUB
+turn PRESET 1
+wait 80
+expect preset2 169
+said ELECTRO LEAD
+turn PRESET 1
+wait 80
+expect preset2 187
+said PWM AND KEYS
+turn PRESET 1
+wait 80
+expect preset2 211
+said DETROIT DUB
+turn PRESET 1
+wait 80
+expect preset2 232
+said HITS AND FX
+release SEL
+wait 60
+turn PRESET 23
+wait 80
+expect preset2 255
+said GRAIN THUD
+turn PRESET 1
+wait 80
+expect preset2 255
+tap SAVE
+wait 400
+reboot
+wait 600
+expect preset2 255
+expect legacy2 0

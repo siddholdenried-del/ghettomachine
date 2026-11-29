@@ -64,6 +64,8 @@ void syn_param_text(int id, int v, char *buf);   /* the value as the screen show
 #define SYN_MOTOR_CITY_COUNT 21
 #define SYN_BANK_SIZE 21
 #define SYN_NEW_BANKS 4
+#define SYN_FACTORY_V05_COUNT (SYN_FACTORY_LEGACY_COUNT + SYN_MOTOR_CITY_COUNT + SYN_NEW_BANKS * SYN_BANK_SIZE)
+#define SYN_FACTORY_COUNT 240
 enum { SYN_PRESET_COLOR_KEEP, SYN_PRESET_COLOR_CLEAN, SYN_PRESET_COLOR_TAPE, SYN_PRESET_COLOR_DRIFT,
        SYN_PRESET_COLOR_EDGE, SYN_PRESET_COLOR_DUST };
 int syn_preset_color(int i); /* a contiguous DSP factory index (not a user's project ID) */

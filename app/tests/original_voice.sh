@@ -8,11 +8,12 @@ mkdir -p "$d/dsp"
 find app/dsp -maxdepth 1 -type f -exec cp {} "$d/dsp/" \;
 python3 app/tools/gen_bongsynth_tables.py "$d/bongsynth_tables.h"
 python3 app/tools/gen_bongsynth_waves.py "$d/bongsynth_waves.h"
-for name in synth_unit original_voice_bank mono_priority; do
+for name in synth_unit original_voice_bank mono_priority preset_frontier_test; do
     "${CC:-cc}" -std=c99 -DPLAT_HOST -O1 -g -ffp-contract=off \
       -fsanitize=address,undefined -fno-sanitize-recover=all \
       -I"$d/dsp" -I"$d" "app/tests/$name.c" "$d/dsp/synth.c" -lm -o "$d/test"
     "$d/test"
+    if [ "$name" = preset_frontier_test ]; then GM_OLD_PRESETS=1 "$d/test"; fi
 done
 # The fast control-block versions must produce the same sample bytes as the
 # general original renderer for every factory preset. There is no Classic arm.
@@ -24,4 +25,4 @@ for mode in FAST GENERIC; do
     "$d/check" samples > "$d/$mode"
 done
 cmp "$d/FAST" "$d/GENERIC"
-echo 'All 129 presets: specialized and general original renderers match sample for sample'
+echo 'All factory presets: specialized and general original renderers match sample for sample'

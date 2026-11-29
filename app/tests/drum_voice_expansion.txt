@@ -1,0 +1,53 @@
+# In EDIT, factory voice presets are independent of the genre kits.
+# New tom sets apply to all three voices, including after save/reboot.
+listen
+wait 300
+turn ALGO -3
+wait 50
+key 8 down
+wait 20
+key 8 up
+tap EDIT
+wait 100
+turn PRESET 12
+wait 100
+said LOW TOM Birch Trio
+key 10 down
+wait 20
+key 10 up
+wait 100
+where
+wait 100
+said MID TOM Birch Trio
+key 13 down
+wait 20
+key 13 up
+wait 100
+where
+wait 100
+said HIGH TOM Birch Trio
+tap SAVE
+wait 300
+said SAVED
+reboot
+wait 400
+listen
+wait 200
+expect dparam4_1 565
+expect dparam5_1 565
+expect dparam6_1 565
+turn ALGO -3
+wait 50
+key 13 down
+wait 20
+key 13 up
+where
+wait 100
+said HIGH TOM Birch Trio
+key 8 down
+wait 20
+key 8 up
+wait 100
+where
+wait 100
+said LOW TOM Birch Trio

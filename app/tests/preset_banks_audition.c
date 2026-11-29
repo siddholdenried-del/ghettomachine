@@ -112,7 +112,10 @@ int main(int argc, char **argv)
         "GhettoMachine-After-Hours.wav", "GhettoMachine-Machine-Funk.wav",
         "GhettoMachine-Warehouse.wav", "GhettoMachine-Dub-Broken.wav",
     };
-    if (argc != 2 || syn_presets() != OLD + SYN_NEW_BANKS * SYN_BANK_SIZE) return 2;
+    if (argc != 2 || !syn_old_presets() || syn_presets() != SYN_FACTORY_V05_COUNT) {
+        fprintf(stderr, "Use GM_OLD_PRESETS=1 %s OUTPUT_DIR for the archived factory bank audition.\n", argv[0]);
+        return 2;
+    }
     int fail = 0;
     syn_init();
     printf("id\tname\tarchived_recipe\treel_second\tpeak_dbfs\tstress_peak_dbfs\n");

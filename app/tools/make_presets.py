@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""GhettoMachine's factory sounds (0.5, the second set): 129 presets in six banks by kind, so PRESETS never steps
-through a mix: MONO BASS (24), MONO LEAD, POLY, STAB, HIT, DRUM (21 each). Writes app/dsp/preset_table.inc, one
+"""GhettoMachine's 240 factory sounds: the first 129 keep their positions; five expansion banks follow. Writes app/dsp/preset_table.inc, one
 ENTRY(name, mono, color, V(the 26 first parameters), X(the rest, or 0)) a sound, in the order of dsp/synth.h SP_*.
   python3 app/tools/make_presets.py app/dsp/preset_table.inc
 After a change: tests/synth_levels.c --write app/dsp/synth_levels.inc (the level trims)."""
@@ -19,7 +18,7 @@ OUT = []
 def P(name, mono, color='CLEAN', wave=SAW, det=0, mix=0, intv=0, sub=0, noise=0, pwm=64, drive=0, cut=90, res=30, fenv=20,
       ftype=LP, ktr=64, vel=64, spread=20, leg=1, voices=None, glide=0, aa=0, ad=60, as_=100, ar=40, fa=0, fd=50, fs=40,
       fr=40, mods=(), cut_db=0, **ext):
-    if cut_db:                            # a loud sound brought down inside itself: MACRO 4 (127) into LEVEL
+    if cut_db:                            # attenuation in modulation units (not dB): MACRO 4 (127) into LEVEL
         ext = dict(ext, m4=127)
         mods = list(mods) + [('m4', 'level', -cut_db)]
     assert len(name) <= 13 and len(mods) <= 6, name
@@ -38,7 +37,8 @@ def bank(title, n):
 # ------------------------------------------------------------------ MONO BASS (24): ids 0..23
 bank('MONO BASS', 24)
 B = dict(mono=1, vel=70, ktr=64)
-P('ACID SAW', color='EDGE', wave=SAW, drive=25, cut=42, res=108, fenv=48, vel=80, leg=2, glide=25, ad=50, as_=90, ar=25, fd=45, fs=0, fr=25, mono=1, cut_db=14)
+P('ACID SAW', color='EDGE', wave=SAW, drive=31, cut=39, res=107, fenv=53, vel=84, leg=2, glide=25,
+  ad=50, as_=90, ar=25, fd=37, fs=0, fr=25, mono=1, mods=[('m1','cut',35)], cut_db=14)
 P('ACID SQUARE', color='EDGE', wave=SQR, drive=20, cut=40, res=104, fenv=50, vel=80, leg=2, glide=25, ad=50, as_=90, ar=25, fd=42, fs=0, fr=25, mono=1, cut_db=14)
 P('ACID DRIVE', color='EDGE', wave=SAW, drive=85, cut=46, res=100, fenv=44, vel=85, leg=2, glide=25, ad=52, as_=95, ar=24, fd=48, fs=0, fr=25, mono=1,
   shtype=1, shape=30, mods=[('m1', 'shape', 50)], cut_db=14)
@@ -115,8 +115,8 @@ P('PORTA LEAD', color='TAPE', wave=TRI, det=6, mix=40, cut=84, res=25, fenv=18, 
 bank('POLY', 21)
 P('E PIANO', color='TAPE', wave=SIN, intv=12, cut=127, res=0, fenv=0, ktr=0, ad=82, as_=20, ar=58, mono=0, fm=22, md=58, mr=50,
   mods=[('menv', 'fm', 28), ('vel', 'fm', 34), ('m1', 'fm', 40)], cut_db=26)
-P('FM BELL', wave=SIN, intv=22, cut=127, res=0, fenv=0, ktr=0, ad=95, as_=0, ar=85, mono=0, fm=15, md=75, mr=60,
-  mods=[('menv', 'fm', 40), ('vel', 'fm', 20), ('m1', 'fm', 50)], cut_db=26)
+P('FM BELL', wave=SIN, wave2=4, intv=22, cut=127, res=0, fenv=0, ktr=0, ad=94, as_=0, ar=72, mono=0,
+  voices=4, fm=27, md=47, mr=42, ring=11, mods=[('menv', 'fm', 52), ('vel', 'fm', 23), ('m1', 'fm', 47)], cut_db=47)
 P('GLASS', wave=SIN, intv=19, cut=127, res=0, fenv=0, ktr=0, ad=78, as_=0, ar=70, mono=0, fm=28, md=40, mr=40, wave2=4, mods=[('menv', 'fm', 36), ('m1', 'ring', 40)], cut_db=26)
 P('ORGAN', wave=SQR, det=3, mix=64, intv=12, cut=110, res=0, fenv=0, ktr=0, vel=20, aa=2, ad=20, as_=127, ar=20, fa=0, fd=20, fs=127, fr=20, mono=0, cut_db=14)
 P('HOUSE ORGAN', color='TAPE', wave=TRI, det=2, mix=70, intv=19, cut=92, res=5, fenv=22, ktr=30, vel=45, ad=40, as_=100, ar=24, fd=30, fs=30, fr=24, mono=0, wave2=4,
@@ -128,8 +128,9 @@ P('VIBES', wave=SIN, intv=24, cut=127, res=0, fenv=0, ktr=0, ad=84, as_=0, ar=75
   mods=[('menv', 'fm', 30), ('lfo2', 'level', -14)], cut_db=26)
 P('SINE KEYS', wave=SIN, det=6, mix=50, cut=127, res=0, fenv=0, ktr=0, aa=2, ad=65, as_=30, ar=55, mono=0)
 P('SOFT PAD', color='TAPE', wave=SAW, det=20, mix=64, noise=4, cut=60, res=10, fenv=10, ktr=32, vel=40, aa=75, ad=80, as_=110, ar=85, fa=70, fd=80, fs=90, fr=85, mono=0)
-P('PWM STRINGS', wave=PWM, det=8, mix=40, pwm=40, cut=75, res=20, fenv=8, ktr=48, vel=40, aa=60, ad=80, as_=110, ar=80, fa=50, fd=70, fs=100, fr=80, mono=0,
-  l2rate=50, l2key=1, mods=[('lfo2', 'pwm', 35)], cut_db=14)
+P('PWM STRINGS', wave=PWM, wave2=2, det=11, mix=32, pwm=37, cut=68, res=17, fenv=8, ktr=48, vel=40,
+  aa=47, ad=77, as_=106, ar=68, fa=48, fd=70, fs=100, fr=65, mono=0,
+  l2rate=36, l2key=1, mods=[('lfo2','pwm',43), ('m1','cut',29)], cut_db=22)
 P('DRIFT PAD', color='DRIFT', wave=SAW, det=14, mix=64, cut=60, res=15, fenv=15, ktr=32, vel=40, aa=70, ad=80, as_=110, ar=85, fa=80, fd=90, fs=100, fr=85, mono=0,
   drift=70, l2rate=40, l2key=1, mods=[('lfo2', 'pan', 40), ('lfo2', 'cut', 8), ('m1', 'cut', 40)])
 P('GLASS PAD', wave=SIN, intv=12, cut=127, res=0, fenv=0, ktr=0, vel=40, aa=72, ad=85, as_=105, ar=88, mono=0, fm=18, ma=80, md=90, ms=70, mr=85, drift=30,
@@ -160,7 +161,8 @@ P('MINOR STAB', wave=SAW, det=8, mix=64, intv=3, cut=64, res=30, fenv=35, ad=44,
 P('MAJOR STAB', wave=SAW, det=8, mix=64, intv=4, cut=66, res=30, fenv=35, ad=44, ar=36, fd=36, fs=0, fr=36, **S)
 P('FIFTH STAB', wave=SQR, det=8, mix=64, intv=7, cut=70, res=25, fenv=30, ad=44, ar=36, fd=36, fs=0, fr=36, **S)
 P('OCTAVE STAB', wave=SAW, det=10, mix=64, intv=12, cut=72, res=25, fenv=30, ad=42, ar=34, fd=34, fs=0, fr=34, **S)
-P('DETROIT STAB', color='TAPE', wave=SAW, det=12, mix=50, intv=7, cut=44, res=45, fenv=50, ad=50, ar=44, fd=44, fs=0, fr=44, wave2=2, mods=[('vel', 'cut', 30)], **S)
+P('DETROIT STAB', color='TAPE', wave=SAW, det=13, mix=50, intv=7, cut=44, res=43, fenv=54, drive=15,
+  ad=43, ar=41, fd=33, fs=0, fr=37, wave2=2, mods=[('vel','cut',33), ('m1','cut',29)], **S)
 P('PWM STAB', wave=PWM, det=14, mix=64, pwm=34, cut=74, res=20, fenv=25, ad=46, ar=38, fd=38, fs=0, fr=38, **S)
 P('FM STAB', wave=SIN, intv=12, cut=120, res=0, fenv=0, ktr=0, ad=44, ar=36, fm=55, md=34, mr=34, mods=[('menv', 'fm', 50), ('vel', 'fm', 30)], **S, cut_db=14)
 P('ORGAN STAB', wave=SQR, det=3, mix=64, intv=12, cut=100, res=5, fenv=0, ad=36, ar=22, **S)
@@ -227,8 +229,11 @@ P('CYMBAL', drive=30, wave=SQR, det=50, mix=64, intv=11, noise=110, cut=98, res=
 P('FM TOM', wave=SIN, intv=7, cut=127, res=0, fenv=0, ad=58, ar=48, fm=60, md=26, mr=26, mods=[('menv', 'fm', 40), ('menv', 'pitch', 20)], **D)
 P('SUB DROP', wave=SIN, sub=60, drive=20, cut=60, res=0, fenv=0, ad=100, ar=90, md=100, mods=[('menv', 'pitch', 36)], **D)
 
+from preset_frontier import append
+append(P, bank, SAW, SQR, TRI, SIN, PWM, SYNC, SUBW, LP, BP, HP)
+
 names = [l.split('"')[1] for l in OUT if l.startswith('ENTRY')]
-assert len(names) == 129 and len(set(names)) == 129, (len(names), [n for n in names if names.count(n) > 1])
-open(sys.argv[1], 'w').write('/* GhettoMachine\'s factory sounds, the second set (0.5). Written by tools/make_presets.py: edit that, not this. */\n'
+assert len(names) == 240 and len(set(names)) == 240, (len(names), [n for n in names if names.count(n) > 1])
+open(sys.argv[1], 'w').write('/* GhettoMachine\'s factory sounds. Written by tools/make_presets.py: edit that, not this. */\n'
                              + '\n'.join(OUT) + '\n')
 print(len(names), 'presets')

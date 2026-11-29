@@ -165,16 +165,19 @@ steps (on T2–T4 the same press is ACID).
 - **BEAT** (page 1): **K1 STYLE** (HOUSE, TECHNO, ELECTRO, BOOM BAP, TRAP, BREAKS), **K2 KICK**, **K3 SNARE** (the
   clap with it), **K4 HATS**. At 50 % a part plays the style as it comes; higher fills in the steps the style only
   sometimes plays, lower thins even its sure ones, and 0 % takes it out.
-- **MORE** (SELECT): **K1 PERC** (rim, toms and the second cymbal, off the beat), **K2 FILL** (snare and falling
-  toms in the part's last four steps, and sometimes a crash on its 1), **K3 ACCENT**.
-- **LINE:** **K1 SEED** (every beat has a number: turn back to find an earlier one), **K2 LENGTH**, **K3 RATE**,
+- **MORE** (SELECT): **K1 PERC** (rim, toms and the second cymbal, off the beat), **K3 ACCENT**, **K4 ROLLS**.
+- **FILL** (page 3): **K1 INTENSITY**. At 0 the automatic fill is off; higher settings add snare and descending
+  tom strikes during beat 4 of transport bars 4, 8, 12, and so on. This works on a one-bar loop and the count
+  continues if you change patterns. Stop and start to count from bar 1 again. A held performance **FILL** takes
+  priority. Automatic notes are playback only: they never become editable steps. Previously saved hits stay as saved.
+- **LINE** (page 4): **K1 SEED** (every beat has a number: turn back to find an earlier one), **K2 LENGTH**, **K3 RATE**,
   **K4 SWING**, as on STEPS. A longer part gets a beat of its own length, not 16 steps repeated.
-- Every turn makes the beat again at once and replaces the part's hits and accents up to its length (locks, lane
+- Turns that change the base beat make it again at once and replaces the part's hits and accents up to its length (locks, lane
   mutes and steps past the length stay). **EDIT + OCT−** undoes it. The hits are ordinary hits: edit them on STEPS.
 - Each pattern's drum part keeps its own settings, saved with the project and copied with a pattern.
 - **MORE K4 ROLLS:** how often a closed hat plays as a roll (2, 3 or 4 hits in its step, mostly doubles). They are
   the hat's substeps, so they use the part's locks.
-- **KEEP** (the fourth page): **K1 LANE** picks a drum, **K2 KEEP** keeps its lane as it is through every new beat,
+- **KEEP** (page 5): **K1 LANE** picks a drum, **K2 KEEP** keeps its lane as it is through every new beat,
   MUTATE and knob; **K3** keeps all (up) or none (down). A kept lane has a white bar before its row. Keep the kick
   and snare you like and roll the hats again.
 - The screen shows the beat a row a drum, the bass drum at the bottom and the cymbals at the top; accented steps white.
@@ -745,6 +748,10 @@ the sound saved with the pattern it's on.
 
 - **In:** channel 10 plays the pads (General MIDI drum notes), channels 2–4 play T2–T4, and channel 1 plays the
   track picked.
+- **Drum notes (channel 10, in and out):** kick 36, snare 38, clap 39, low/mid/high toms 41/45/48,
+  closed/open hats 42/46, cymbal 49, perc 1/2 37/51. The percussion pads keep their note when their sound
+  changes. BEAT rolls belong to the closed hat; MIDI follows the hit's normal (88), accent (127), or locked velocity.
+  Existing saved hits stay in their lanes; regenerate a beat to pick up the corrected BEAT routing.
 - **MIDI is watched closely only while it's coming.** With nothing sending, the FM-1 looks for MIDI every fourth
   block of sound, so the first message after a silence can wait up to 23 ms; from then on (until 2 s after the last
   message) it looks every block, as before. An FM-1 played alone doesn't pay for the look each block.

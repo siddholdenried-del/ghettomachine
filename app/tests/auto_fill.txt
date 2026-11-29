@@ -1,0 +1,57 @@
+# Fill is transport playback, never an editable drum hit: silence the base generator.
+wait 600
+tap SEQ
+wait 50
+expect page 14
+spin K2 -100
+spin K3 -100
+spin K4 -100
+turn SELECT 1
+wait 40
+spin K1 -100
+turn SELECT 1
+wait 40
+expect genpage 2
+spin K1 100
+wait 50
+expect dgen7 100
+expect hits0 0
+expect hits1 0
+expect hits3 0
+expect hits4 0
+expect hits5 0
+expect hits8 0
+tap PLAY
+wait 7300
+expect auto_fill_hits 0
+wait 230
+expect auto_fill_hits 1
+expect auto_fill_last >330748
+expect auto_fill_last <330752
+wait 450
+expect auto_fill_hits 4
+wait 7500
+expect auto_fill_hits 5
+expect auto_fill_last >683548
+expect auto_fill_last <683552
+wait 500
+expect auto_fill_hits 8
+tap PLAY
+wait 250
+# Restart resets count. Keep the FILL page's settings but the whole editable pattern stays empty.
+tap PLAY
+wait 7300
+expect auto_fill_hits 8
+wait 170
+expect auto_fill_hits 9
+tap PLAY
+wait 250
+# FILL zero never back-writes the generated groove and produces no overlay.
+spin K1 -100
+wait 40
+expect dgen7 0
+expect hits1 0
+tap PLAY
+wait 8100
+expect auto_fill_hits 9
+tap PLAY

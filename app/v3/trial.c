@@ -318,11 +318,24 @@ static unsigned patch_snapshot(KitPatch *copy)
 
 void trial_restore(const KitPatch *p)     /* the whole patch as it was saved (a project's drum edits) */
 {
+    /* Recover the trim for independently saved expansion sounds from the
+     * existing patch fields. The save layout and old-kit/custom behavior stay
+     * the same; lookup is deliberately outside the interrupt-masked copy. */
+    int match[KIT_PADS], expansion[KIT_PADS];
+    for (unsigned i = 0; i < KIT_PADS; ++i) {
+        expansion[i] = kit_preset_count((int)i + 1)/2;
+        match[i] = kit_preset_match(p, (int)i + 1);
+    }
     unsigned flags = edit_lock();
     patch = *p;
     ++patch_version;
-    for (unsigned i = 0; i < KIT_PADS; ++i)
+    for (unsigned i = 0; i < KIT_PADS; ++i) {
+        if (match[i] >= expansion[i])
+            cursors[i] = (unsigned char)match[i];
+        else if ((int)cursors[i] >= expansion[i])
+            cursors[i] = match[i] >= 0 ? (unsigned char)match[i] : 0;
         trim_goal[i] = pad_trim(i);
+    }
     edit_unlock(flags);
 }
 
@@ -368,7 +381,12 @@ static void panel_turn(unsigned pad, int param, int delta, int fine)
         if (patch_version == version) {
             patch = copy;
             ++patch_version;
-            if (matched >= 0) cursors[i] = (unsigned char)matched;   /* (the trim the next strike takes) */
+            if (matched >= 0) {
+                cursors[i] = (unsigned char)matched;  /* trim on the next strike */
+                if (param < 0 && kit_preset_is_tom_trio((int)pad, matched))
+                    for (unsigned tom = 3; tom < 6; ++tom)
+                        cursors[tom] = (unsigned char)matched;
+            }
             edit_unlock(flags);
             return;
         }

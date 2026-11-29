@@ -1,0 +1,108 @@
+# Two scenes with no programmed drum hits. Switching during transport does not reset four-bar cadence.
+wait 600
+tap HOME
+wait 30
+key 2 down
+wait 30
+key 2 up
+wait 30
+expect pat 2
+tap SEQ
+wait 30
+tap SEQ
+wait 40
+expect page 14
+spin K2 -100
+spin K3 -100
+spin K4 -100
+turn SELECT 1
+wait 30
+spin K1 -100
+turn SELECT 1
+wait 30
+expect genpage 2
+spin K1 100
+wait 30
+expect dgen7 100
+expect hits1 0
+tap HOME
+wait 30
+key 0 down
+wait 30
+key 0 up
+wait 30
+expect pat 1
+tap PLAY
+wait 3100
+key 2 down
+wait 30
+key 2 up
+wait 1100
+expect pat 2
+expect auto_fill_hits 0
+# Before first final beat, switch to manual FILL: no auto hits while held.
+wait 2850
+key 13 down
+wait 410
+expect pfon 2
+expect auto_fill_hits 0
+# Releasing during beat 4 lets later scheduled strokes through, not missed ones.
+key 13 up
+wait 475
+expect pfon 0
+expect auto_fill_hits >0
+expect auto_fill_hits <4
+tap PLAY
+wait 200
+# Enable SEQ OUT, and mute the drum track for the next first automatic-fill slot.
+press GLO
+wait 20
+tap HOME
+wait 30
+release GLO
+wait 20
+turn SELECT 1
+wait 60
+spin K1 1
+wait 30
+expect seqout 1
+tap HOME
+wait 40
+key 1 down
+wait 30
+key 1 up
+wait 30
+expect tmute 1
+out
+tap PLAY
+wait 8100
+expect_no_out USB 99 26 6A
+tap PLAY
+wait 200
+key 1 down
+wait 30
+key 1 up
+wait 30
+expect tmute 0
+out
+tap PLAY
+wait 8100
+expect_out USB 99 26 6A
+tap PLAY
+wait 200
+expect auto_fill_hits 7
+tap SEQ
+wait 30
+tap SEQ
+wait 30
+turn SELECT 10
+wait 40
+expect genpage 4
+spin K3 1
+wait 40
+expect dgen7 100
+# KEEP all leaves this transport overlay off the kept lanes too.
+tap PLAY
+wait 8100
+expect auto_fill_hits 7
+tap PLAY
