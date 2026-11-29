@@ -2251,6 +2251,7 @@ static struct {
     volatile int8_t queued;               /* whole scene to launch, -1 none */
     uint8_t queued_bar;                   /* remote scene waits for the bar even when panel LAUNCH is BEAT */
     volatile uint32_t ticks;              /* steps played since PLAY, any track (the screen's cue) */
+    uint8_t auto_bar, auto_slot;         /* transport bar modulo four, next sixteenth of its final beat */
     uint8_t fbars, fskip;                 /* a scene's follow action: bars since it started; the start's bar not counted */
     float mclk_to;                        /* MIDI CLOCK sent: samples to the next of 24 a beat */
     uint32_t mclk_t[17];                  /* followed: every 6th clock's time (samples rendered), newest first */
@@ -2584,9 +2585,10 @@ static void sub_fire(int i)
 }
 
 static void click_stretch(float r);       /* (the click's beat stretched by r: at the block's tail) */
-static void seq_drum(void)                /* audio interrupt: the drum part's next step, and its hits */
+static uint16_t seq_drum(void)                /* audio interrupt: the drum part's next step, and its hits */
 {
     dpart_t *p = dcur();
+    uint16_t fired = 0;
     int next = sq.t[TR_DRUM].step + 1, pad, ps, muted = (int)(proj.tmute & 1u);
     if (next >= p->len) {
         next = 0;
@@ -2629,6 +2631,7 @@ static void seq_drum(void)                /* audio interrupt: the drum part's ne
                 continue;
             }
             pad_fire(pad, v);
+            fired |= (uint16_t)(1u << pad);
             mo_pad(pad, v);
             if (pad == 0)                 /* the bass drum: the master's PUMP ducks to it */
                 pump_key(drum_model(0), v);
@@ -2638,6 +2641,38 @@ static void seq_drum(void)                /* audio interrupt: the drum part's ne
         }
     }
     sq.t[TR_DRUM].to_next += sq.t[TR_DRUM].dur;
+    return fired;
+}
+
+#ifdef PLAT_HOST
+static int auto_fill_hits, auto_fill_last;
+#endif
+/* The transport, not an editable pattern or loop, owns these overlay events.
+ * Pad role, velocity and density are intentionally small and bounded. */
+static void seq_auto_fill(unsigned slot, uint16_t fired)
+{
+    static const uint8_t roles[] = {D_SNARE, D_HIGH, D_MID, D_LOW};
+    if (clip[TR_DRUM] < 0 || fill_on || (perf.want & (1u << PF_FILL)) ||
+            ((perf.rmask | proj.tmute) & 1u))
+        return;
+    const dgen_t *g = &proj.dgen[clip_of(TR_DRUM)];
+    if (!g->seed || !g->fill)
+        return;
+    const int pad = drum_role_pad(roles[slot]);
+    const dpart_t *p = dcur();
+    if (((fired | sub_on | g->kr) >> pad & 1u) || (!V3ON && (p->mute >> pad & 1u)))
+        return;
+    /* Progressively unlock the high/mid/low strokes after the lead snare. */
+    if (slot && g->fill < (int)slot * 25 - 10)
+        return;
+    const int v = (slot == 0 ? 86 : 67) + g->fill / 5;
+    locks_apply(p, -1, pad);
+    pad_fire(pad, (float)v / 127.0f);
+    mo_pad(pad, (float)v / 127.0f);
+#ifdef PLAT_HOST
+    auto_fill_hits++;
+    auto_fill_last = (int)sq.clock;
+#endif
 }
 
 static void seq_inst(int tr)              /* audio interrupt: an instrument part's next step, and its notes */
@@ -2903,6 +2938,7 @@ static void seq_begin(void)               /* (the lock held, or in the audio int
     }
     seq_reset_tracks();
     sq.bar_left = 0.0f;
+    sq.auto_bar = sq.auto_slot = 0;
     sq.clock = 0;
     sq.fbars = 0;
     sq.fskip = 1;
@@ -2915,7 +2951,7 @@ static void seq_begin(void)               /* (the lock held, or in the audio int
 
 /* MIDI Continue (followed clock): from where the last Stop left every track, the bar and the song */
 static struct {
-    uint8_t ok, pat;
+    uint8_t ok, pat, auto_bar, auto_slot;
     __typeof__(sq.t[0]) t[NTRK];
     float bar_left;
     uint32_t clock;
@@ -2946,6 +2982,8 @@ static void seq_continue(void)            /* (as seq_begin) */
         sq.t[t].dur = cont.t[t].dur;
     }
     sq.bar_left = cont.bar_left;
+    sq.auto_bar = cont.auto_bar;
+    sq.auto_slot = cont.auto_slot;
     sq.clock = cont.clock;
 }
 
@@ -2975,6 +3013,8 @@ static void spp_set(int pos16)            /* a Song Position, sixteenths from th
         const float bar = bar_samples(), into = at - bar * (float)(int32_t)(at / bar);
         cont.bar_left = into < 0.5f ? 0.0f : bar - into;
     }
+    cont.auto_bar = (uint8_t)((pos16 / 16) % 4 + (pos16 % 16 != 0));
+    cont.auto_slot = (uint8_t)clamp(pos16 % 16 - 12, 0, 4);
     cont.clock = (uint32_t)at;
     cont.pat = proj.pat;
     cont.spos = -1;
@@ -3009,6 +3049,8 @@ static void seq_stop(void)
             cont.t[t].dur = sq.t[t].dur;
         }
         cont.bar_left = sq.bar_left;
+        cont.auto_bar = sq.auto_bar;
+        cont.auto_slot = sq.auto_slot;
         cont.clock = sq.clock;
         cont.spos = srt.pos;
         cont.sleft = srt.left;
@@ -4440,6 +4482,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     while (done < n) {                     /* rendered in pieces that end where a step (or the bar) starts */
         uint32_t chunk = n - done;
         int t;
+        uint16_t drum_fired = 0;
         uint32_t sq0 = plat_ticks24();
         if (SEQ_RUN) {
             float m;
@@ -4473,6 +4516,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 if (launch_mode() == LN_BAR || launch_mode() == LN_BEAT)
                     clips_start();        /* (a bar's start is a beat too) */
                 sq.bar_left += bar_samples();
+                sq.auto_bar = sq.auto_bar == 4 ? 1 : sq.auto_bar + 1;
+                sq.auto_slot = 0;
                 lfo_bar();
                 bar_at = (int)done;       /* (the metronome's beat 1) */
             }
@@ -4499,7 +4544,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                         continue;
                     }
                     if (t == TR_DRUM)
-                        seq_drum();
+                        drum_fired = seq_drum();
                     else
                         seq_inst(t);
                     sq.ticks++;
@@ -4511,6 +4556,21 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 }
             }
             m = sq.bar_left;
+            if (sq.auto_bar == 4 && sq.auto_slot < 4 && clip[TR_DRUM] >= 0 &&
+                    proj.dgen[clip_of(TR_DRUM)].fill && !fill_on && !(perf.want & (1u << PF_FILL))) {
+                const float sixteenth = bar_samples() * (1.0f / 16.0f);
+                /* Split the current render chunk at the actual transport grid.
+                 * If a clock correction jumps forward, never replay missed strokes. */
+                while (sq.auto_slot < 4) {
+                    const float at = sq.bar_left - sixteenth * (4 - sq.auto_slot);
+                    if (at >= 0.5f) {
+                        if (at < m) m = at;
+                        break;
+                    }
+                    const unsigned slot = sq.auto_slot++;
+                    if (at >= -1.5f) seq_auto_fill(slot, drum_fired);
+                }
+            }
             if (sub_on) {                 /* substeps: theirs */
                 int i;
                 for (i = 0; i < NPADS + NINST; i++) {
@@ -4910,7 +4970,7 @@ static const char *const PAGE_NAME[] = {"STEPS", "EDIT", "MUTE", "PATTERNS", "KI
 static const char *const V3_BUS_LABEL[] = {"SATURATOR", "COMPRESSOR", "TRANSIENT", "LIMITER"};
 static const char *const V3_MODE_LABEL[] = {"STOCK", "DRY", "BUS"};
 #define NGENPAGE 4                        /* the 303 generator's (SEQ after STEPS, T2..T4): ACID, NOTES, LINE, KEEP (SELECT) */
-#define NDGENPAGE 4                       /* the drums' beat generator's (SEQ after STEPS): BEAT, MORE, LINE, KEEP */
+#define NDGENPAGE 5                       /* the drums' beat generator: BEAT, MORE, FILL, LINE, KEEP */
 static const char *const TRK_NAME[NTRK] = {"DRUMS", "T2", "T3", "T4"};
 static const char *const TYPE_NAME[NTYPES] = {"MONO", "POLY"};
 /* an instrument track's EDIT pages and ENV pages: the four knobs' parameters (dsp/synth.h SP_*, or the track's own) */
@@ -8725,8 +8785,8 @@ static void gen_knob(int k, int32_t e)    /* the ACID pages' knobs: the part mad
 /* ---- the drums' beat generator (0.5: the BEAT pages, SEQ again on the drums) ----
  * A style is five rows of 16 weights (0..10: how sure a sixteenth is): bass drum, snare, clap, closed hat, open hat.
  * A knob at 50 plays the style as it comes (10: always; 5: half the time); higher fills in the unlikely steps, lower
- * thins even the sure ones. PERC scatters rim, toms and the second cymbal off the beat; FILL crowds the part's last
- * four steps with snare and toms and may put a crash on its 1; ACCENT marks steps, the beats most. All from the seed,
+ * thins even the sure ones. PERC scatters rim, toms and the second cymbal off the beat; ACCENT marks steps, the beats most.
+ * FILL is a separate playback overlay every fourth transport bar and never writes the pattern. All from the seed,
  * as the 303's lines are: the same seed and knobs, the same beat; MUTATE re-rolls an eighth of the steps */
 static const char *const DSTYLE_NAME[NDSTYLES] = {"HOUSE", "TECHNO", "ELECTRO", "BOOM BAP", "TRAP", "BREAKS"};
 static const uint8_t DSTYLE[NDSTYLES][5][16] = {
@@ -8770,7 +8830,7 @@ static dgen_t dgen_view(void)             /* what the BEAT page shows: the part'
 static void dgen_make(const dgen_t *g, int len, uint16_t *out)
 {
     const uint8_t (*w)[16] = DSTYLE[g->style % NDSTYLES];
-    int s, m, j, k = len / 8 > 1 ? len / 8 : 1, fill0 = len >= 8 ? len - 4 : len;
+    int s, m, j, k = len / 8 > 1 ? len / 8 : 1;
     const unsigned clap = 1u << drum_role_pad(D_CLAP);
     const unsigned closed = 1u << drum_role_pad(D_CLOSED);
     const unsigned open = 1u << drum_role_pad(D_OPEN);
@@ -8794,10 +8854,6 @@ static void dgen_make(const dgen_t *g, int len, uint16_t *out)
         else if (DG_ON(3, w[3][q], g->hats)) b |= (uint16_t)closed;
         if (DG_ON(5, DPERC_W[q], g->perc * 2u))
             b |= (uint16_t)(1u << drum_role_pad(DPERC_PAD[h[5] / 1000u % 5u]));
-        if (s >= fill0 && h[6] % 1000u < g->fill * 6u)       /* the fill: snare, or descending toms */
-            b |= (uint16_t)(1u << drum_role_pad((h[6] / 1000u & 1u) ? D_SNARE : D_HIGH - (s - fill0) * 3 / 4));
-        if (s == 0 && len >= 16 && h[6] % 1000u < g->fill * 4u)
-            b |= (uint16_t)(1u << drum_role_pad(D_CRASH));
 #undef DG_ON
         if (b && h[7] % 1000u < g->accent * ((q & 3) ? 3u : 10u))
             b |= DG_ACC;
@@ -8889,8 +8945,14 @@ static void dgen_roll(int fresh)          /* OCT+: a random seed's beat; OCT-: a
 }
 
 /* the pages: BEAT (STYLE KICK SNARE HATS), MORE (PERC FILL ACCENT), LINE (SEED, and the part's LENGTH, RATE, SWING) */
-static const char *const DGEN_LABEL[16] = {"STYLE", "KICK", "SNARE", "HATS", "PERC", "FILL", "ACCENT", "ROLLS",
+static const char *const DGEN_LABEL[16] = {"STYLE", "KICK", "SNARE", "HATS", "PERC", "INTENSITY", "ACCENT", "ROLLS",
                                            "SEED", "LENGTH", "RATE", "SWING", "LANE", "KEEP", "KEEP ALL", 0};
+static int dgen_index(int page, int k)
+{
+    if (page == 2) return k == 0 ? 5 : 15; /* page three: Fill intensity only */
+    if (page == 1 && k == 1) return 15;
+    return (page > 2 ? page - 1 : page) * 4 + k;
+}
 static int dgen_lane(void) { return ui.gcur < NPADS ? ui.gcur : NPADS - 1; }
 static int dgen_value(const dgen_t *g, int i, int *lo, int *hi, char *t)
 {
@@ -8955,7 +9017,7 @@ static int dgen_value(const dgen_t *g, int i, int *lo, int *hi, char *t)
 static void seq_knob(int k, int32_t e);
 static void dgen_knob(int k, int32_t e)   /* the BEAT pages' knobs: the beat made again at once */
 {
-    int i = (ui.genpage < NDGENPAGE ? ui.genpage : NDGENPAGE - 1) * 4 + k, lo, hi;
+    int i = dgen_index(clamp(ui.genpage, 0, NDGENPAGE - 1), k), lo, hi;
     dgen_t *g;
     char t[16];
     if (i == 15)
@@ -9003,7 +9065,8 @@ static void dgen_knob(int k, int32_t e)   /* the BEAT pages' knobs: the beat mad
         g->mut = 0;
         break;
     }
-    dgen_write();
+    if (i == 5) { dgen_last = *g; dirty = 1; }
+    else dgen_write();
     dgen_value(g, i, &lo, &hi, t);
     app_say(DGEN_LABEL[i], t);
 }
@@ -11265,6 +11328,7 @@ static int kinfo(int kind, int page, int k, card_t *c)   /* knob k on page page 
         int lo, hi, i = (page % NGENPAGE) * 4 + k;
         if (tr == TR_DRUM) {              /* the drums' BEAT pages */
             const dgen_t dg = dgen_view();
+            i = dgen_index(page, k);
             if (i >= 16 || !DGEN_LABEL[i])
                 return 0;
             v = dgen_value(&dg, i, &lo, &hi, t);
@@ -12132,7 +12196,7 @@ static void page_gen(void)                /* the 303 generator: the line (16 ste
 
 static void page_dgen(void)               /* the drums' beat generator: the beat (16 steps of the page), a row a pad */
 {
-    static const char *const NM[NDGENPAGE] = {"BEAT", "BEAT: MORE", "BEAT: LINE", "BEAT: KEEP"};
+    static const char *const NM[NDGENPAGE] = {"BEAT", "BEAT: MORE", "BEAT: FILL", "BEAT: LINE", "BEAT: KEEP"};
     const dpart_t *p = dcur();
     const dgen_t g = dgen_view();
     int st = sq.t[TR_DRUM].step, k, s, pad, gp = ui.genpage < NDGENPAGE ? ui.genpage : NDGENPAGE - 1;
@@ -12172,7 +12236,7 @@ static void page_dgen(void)               /* the drums' beat generator: the beat
             int y = 2 + (NPADS - 1 - pad) * 7;
             if (k == 0 && (g.kr >> pad & 1u))            /* a lane KEPT: a bar before it */
                 cv_rect(22, y, 3, 5, C_WHITE2);
-            if (k == 0 && gp == 3 && pad == dgen_lane()) /* KEEP: the lane its knobs are on */
+            if (k == 0 && gp == 4 && pad == dgen_lane()) /* KEEP: the lane its knobs are on */
                 cv_rect(26, y - 1, 212, 7, mix565(C_BODY, TH_INK, 45));
             if (bit_get(p->hit[pad], s))
                 rrect(x, y, 11, 5, 1, bit_get(p->acc, s) ? C_WHITE2 : TH_FG);
@@ -12184,8 +12248,12 @@ static void page_dgen(void)               /* the drums' beat generator: the beat
         else
             cv_rect(x + 4, 90, 3, 3, C_GRID);
     }
-    cv_text(6, 116, &FONT_XS, "OCT+ NEW BEAT", TH_TXT);
-    cv_text(100, 116, &FONT_XS, "OCT- MUTATE", TH_TXT);
+    if (gp == 2)
+        cv_text(6, 116, &FONT_XS, "BAR 4, 8, 12 ...  BEAT 4 ONLY", TH_TXT);
+    else {
+        cv_text(6, 116, &FONT_XS, "OCT+ NEW BEAT", TH_TXT);
+        cv_text(100, 116, &FONT_XS, "OCT- MUTATE", TH_TXT);
+    }
     if (p->len > 16) {
         steps_text(t);
         text_r(236, 116, &FONT_XS, t, C_TXT2);
@@ -15096,6 +15164,10 @@ int app_expect(const char *what, int *got)
         *got = gkept(t - 1, st);
     } else if (!strcmp(what, "gcur")) {
         *got = ui.gcur + 1;
+    } else if (!strcmp(what, "auto_fill_hits")) {
+        *got = auto_fill_hits;
+    } else if (!strcmp(what, "auto_fill_last")) {
+        *got = auto_fill_last;
     } else if (!strncmp(what, "dgen", 4)) {   /* dgenI: the drum part's generator: 0 seed 1 mut 2 style 3 kick 4 snare
                                                * 5 hats 6 perc 7 fill 8 accent */
         const dgen_t *g = dgen_of();
